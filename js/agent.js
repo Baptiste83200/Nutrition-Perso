@@ -8,7 +8,7 @@ import { WORKOUT_TYPES, readiness, readinessLabel, formState, weeklyHours, recen
 
 // ---------- Réglages (hors sauvegarde de l'app : la clé ne sort jamais de l'appareil) ----------
 const CFG_KEY = 'nutriperso:coach';
-const CFG_DEFAULT = { key: '', model: 'gemini-flash-latest', speak: true, stt: 'auto' };
+const CFG_DEFAULT = { key: '', model: 'gemini-flash-latest', speak: true, stt: 'auto', cloudVoice: true, voiceName: 'Kore', ttsModel: 'gemini-2.5-flash-preview-tts' };
 export function getCfg() {
   try { return { ...CFG_DEFAULT, ...(JSON.parse(localStorage.getItem(CFG_KEY)) || {}) }; } catch (e) { return { ...CFG_DEFAULT }; }
 }
@@ -486,6 +486,40 @@ export async function transcribe(wavBase64) {
   }, cfg);
   const t = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
   return /^\(?silence\)?\.?$/i.test(t) ? '' : t;
+}
+
+// Voix naturelle : le texte devient de l'audio (PCM 16 bits, 24 kHz). Renvoie { data, rate } ou lève une erreur.
+let ttsCooldown = 0;
+export const voiceAvailable = () => Date.now() > ttsCooldown;
+export async function synthesize(text) {
+  const cfg = getCfg();
+  if (!cfg.key) throw new CoachError('Pas de clé', 'nokey');
+  if (!voiceAvailable()) throw new CoachError('Voix naturelle en pause', 'cooldown');
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20000); const t0 = Date.now();
+  try {
+    const res = await fetch(`${API}/${encodeURIComponent(cfg.ttsModel)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: `Lis en français, d’un ton chaleureux et naturel de coach sportif : ${text}` }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voiceName || 'Kore' } } } },
+      }),
+    });
+    dbg(`voix gemini → ${res.status} en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    if (!res.ok) {
+      let d = ''; try { d = (await res.json())?.error?.message || ''; } catch (e) { /* ignore */ }
+      dbg(`voix gemini erreur : ${d.slice(0, 160)}`);
+      ttsCooldown = Date.now() + (res.status === 429 ? 90000 : 300000); // on laisse souffler le quota, la voix de l'iPhone prend le relais
+      throw new CoachError(`voix ${res.status}`, 'tts');
+    }
+    const j = await res.json();
+    const part = (j.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+    if (!part) { ttsCooldown = Date.now() + 60000; throw new CoachError('voix vide', 'tts'); }
+    const m = String(part.inlineData.mimeType || '').match(/rate=(\d+)/);
+    return { data: part.inlineData.data, rate: m ? Number(m[1]) : 24000 };
+  } catch (e) {
+    if (e.name === 'AbortError') { ttsCooldown = Date.now() + 60000; dbg('voix gemini : délai dépassé'); throw new CoachError('voix trop lente', 'tts'); }
+    throw e;
+  } finally { clearTimeout(timer); }
 }
 
 export async function testKey(key, model) {

@@ -2,9 +2,9 @@
 import { getState, subscribe, today } from './store.js';
 import { targetsFor, sumLog, n0 } from './calc.js';
 import { esc, IC, openSheet, closeSheet, sheetEl, toast, $ } from './ui.js';
-import { ask, getCfg, setCfg, resetConversation, transcribe, testKey, CoachError, dbg, getLog } from './agent.js';
+import { ask, getCfg, setCfg, resetConversation, transcribe, testKey, CoachError, dbg, getLog, synthesize, voiceAvailable } from './agent.js';
 import {
-  hasRecognition, hasSynthesis, hasRecorder, listenNative, listenRecorded, stopListening, finishListening, speak, stopSpeaking, primeAudio,
+  hasRecognition, hasSynthesis, hasRecorder, listenNative, listenRecorded, stopListening, finishListening, speak, speakable, stopSpeaking, primeAudio, playPcm,
 } from './voice.js';
 
 let root = null;          // élément plein écran du coach
@@ -176,6 +176,24 @@ async function loop(my) {
   }
 }
 
+// Lit la réponse : voix naturelle Gemini si possible, sinon voix de l'iPhone.
+async function voiceReply(text, my) {
+  const cfg = getCfg();
+  if (cfg.cloudVoice && voiceAvailable() && text.length <= 600) {
+    try {
+      say('Je prépare ma voix…');
+      const a = await synthesize(speakable(text));
+      if (my !== run) return;
+      setMode('speaking'); dbg('lecture : voix Gemini');
+      await playPcm(a.data, a.rate);
+      return;
+    } catch (e) { dbg(`voix Gemini indisponible : ${e.message || e.code}`); }
+  }
+  if (my !== run) return;
+  setMode('speaking'); dbg('lecture : voix iPhone');
+  await speak(text);
+}
+
 async function exchange(text, my, speakIt) {
   addBubble('user', text);
   setMode('thinking'); say('Je réfléchis… (ça peut prendre quelques secondes)');
@@ -196,9 +214,7 @@ async function exchange(text, my, speakIt) {
   if (my !== run) return false;
   addBubble('assistant', reply.text || 'C’est noté.', reply.notes);
   if (getCfg().speak && hasSynthesis && reply.text) {
-    setMode('speaking');
-    dbg('lecture à voix haute');
-    await speak(reply.text);
+    await voiceReply(reply.text, my);
   }
   return true;
 }
@@ -223,6 +239,8 @@ function settingsSheet() {
 <div class="field"><label for="cs-key">Clé API Gemini (gratuite)</label><input id="cs-key" class="input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(cfg.key)}" placeholder="Colle ta clé"></div>
 <div class="field"><label for="cs-model">Modèle</label><input id="cs-model" class="input" autocapitalize="off" spellcheck="false" value="${esc(cfg.model)}"></div>
 <label class="navrow" style="gap:12px"><span class="lb">Le coach répond à voix haute</span><input id="cs-speak" type="checkbox" ${cfg.speak ? 'checked' : ''} style="width:22px;height:22px"></label>
+<label class="navrow" style="gap:12px"><span class="lb">Voix naturelle Gemini<br><small class="mut">Sinon, voix de l’iPhone</small></span><input id="cs-cloud" type="checkbox" ${cfg.cloudVoice ? 'checked' : ''} style="width:22px;height:22px"></label>
+<div class="field"><label>Timbre de la voix</label><div class="chips" id="cs-vn">${['Kore', 'Aoede', 'Puck', 'Charon'].map((v) => `<button class="chip ${cfg.voiceName === v ? 'on' : ''}" data-v="${v}">${v}</button>`).join('')}</div></div>
 <label class="navrow" style="gap:12px"><span class="lb">Forcer l’écoute par enregistrement<br><small class="mut">À activer si le micro ne répond pas</small></span><input id="cs-rec" type="checkbox" ${cfg.stt === 'record' ? 'checked' : ''} style="width:22px;height:22px"></label>
 <button class="btn" id="cs-save">Enregistrer et tester</button>
 <button class="btn ghost sm" id="cs-voice">Tester la voix du coach</button>
@@ -232,12 +250,16 @@ function settingsSheet() {
   const sh = sheetEl();
   $('#cs-save', sh).addEventListener('click', async (ev) => {
     const btn = ev.currentTarget; const key = $('#cs-key', sh).value.trim(); const model = $('#cs-model', sh).value.trim() || 'gemini-flash-latest';
-    setCfg({ speak: $('#cs-speak', sh).checked, stt: $('#cs-rec', sh).checked ? 'record' : 'auto' });
+    setCfg({ speak: $('#cs-speak', sh).checked, stt: $('#cs-rec', sh).checked ? 'record' : 'auto', cloudVoice: $('#cs-cloud', sh).checked });
     if (!key) { setCfg({ key: '', model }); closeSheet(); return; }
     btn.disabled = true; btn.textContent = 'Test en cours…';
     try { await testKey(key, model); setCfg({ key, model }); toast('Clé valide ✓'); closeSheet(); const box = $('#ch-msgs'); if (box && !box.querySelector('.msg')) box.innerHTML = emptyHtml(); } catch (e) { toast(e.message || 'Échec du test'); btn.disabled = false; btn.textContent = 'Enregistrer et tester'; }
   });
-  $('#cs-voice', sh).addEventListener('click', () => { primeAudio(); speak('Bonjour, je suis ton coach. Tu m’entends bien ?'); });
+  $('#cs-vn', sh).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; setCfg({ voiceName: b.dataset.v }); sh.querySelectorAll('#cs-vn .chip').forEach((x) => x.classList.toggle('on', x === b)); });
+  $('#cs-voice', sh).addEventListener('click', async () => {
+    primeAudio(); setCfg({ cloudVoice: $('#cs-cloud', sh).checked }); toast('Je lis…');
+    run++; await voiceReply('Bonjour, je suis ton coach. Tu m’entends bien ?', run);
+  });
   $('#cs-log', sh).addEventListener('click', () => {
     openSheet(`<h3>Journal technique</h3><p class="small mut">Fais une capture d’écran de cette page si le coach ne répond pas.</p><pre style="white-space:pre-wrap;font-size:12px;line-height:1.4;margin:0;max-height:55vh;overflow:auto">${esc(getLog().join('\n') || 'Vide pour le moment.')}</pre>`);
   });

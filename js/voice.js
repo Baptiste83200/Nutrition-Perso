@@ -34,7 +34,30 @@ export function speakable(t) {
 }
 
 let speakToken = 0;
-export function stopSpeaking() { speakToken++; if (hasSynthesis) try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+let curSource = null;
+export function stopSpeaking() {
+  speakToken++;
+  if (hasSynthesis) try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+  if (curSource) { try { curSource.onended = null; curSource.stop(); } catch (e) { /* ignore */ } curSource = null; }
+}
+
+// Joue un son PCM 16 bits mono (base64) avec le contexte audio débloqué par le geste de l'utilisateur.
+// Résout true si le son a été joué en entier, false s'il a été interrompu ; rejette si l'audio est impossible.
+export async function playPcm(b64, rate = 24000) {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) throw new Error('no-audio');
+  if (!sharedCtx || sharedCtx.state === 'closed') sharedCtx = new AC();
+  const ctx = sharedCtx; try { await ctx.resume(); } catch (e) { /* ignore */ }
+  if (ctx.state !== 'running') throw new Error('audio-locked');
+  const bin = atob(b64); const n = bin.length >> 1; const buf = ctx.createBuffer(1, n, rate); const ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v & 0x8000) v -= 0x10000; ch[i] = v / 32768; }
+  const my = ++speakToken;
+  try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+  return new Promise((resolve) => {
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); curSource = src;
+    src.onended = () => { if (curSource === src) curSource = null; resolve(my === speakToken); };
+    src.start();
+  });
+}
 
 // Lit le texte phrase par phrase (iOS coupe les longs textes). Résout quand c'est fini ou interrompu.
 export function speak(text) {

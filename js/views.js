@@ -467,7 +467,7 @@ ${hasStorage() ? '' : '<p class="small bb" style="color:var(--danger)">Le stocka
 <button class="btn ghost sm" data-act="export">Exporter une sauvegarde</button>
 <label class="btn ghost sm" style="cursor:pointer">Importer une sauvegarde<input type="file" accept="application/json,.json" data-change="import" style="display:none"></label>
 <button class="btn danger sm" data-act="reset">Tout effacer</button></section>
-<p class="small mut" style="text-align:center">Coach · version 9 · valeurs indicatives</p>
+<p class="small mut" style="text-align:center">Coach · version 10 · valeurs indicatives</p>
 </div>`;
 }
 
