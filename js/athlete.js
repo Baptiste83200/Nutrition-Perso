@@ -16,20 +16,21 @@ const f1 = (v) => n1(v);
 // ---------- Petits graphiques SVG ----------
 function ring(pct, size = 132, stroke = 11, color = 'var(--acc)') {
   const r = (size - stroke) / 2; const c = 2 * Math.PI * r; const p = clamp(pct, 0, 1);
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="${stroke}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="${stroke}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" class="rv" data-tip="${Math.round(p * 100)} %" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
 }
-function spark(vals, { color = 'var(--acc)', w = 160, h = 44, area = true } = {}) {
+function spark(vals, { color = 'var(--acc)', w = 160, h = 44, area = true, labels = null, unit = '' } = {}) {
+  const tipData = esc(JSON.stringify({ v: vals, l: labels, u: unit }));
   const pts = vals.map((v, i) => ({ v, i })).filter((p) => p.v != null);
   if (pts.length < 2) return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><line x1="0" y1="${h - 4}" x2="${w}" y2="${h - 4}" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 4"/></svg>`;
   const lo = Math.min(...pts.map((p) => p.v)); const hi = Math.max(...pts.map((p) => p.v)); const span = hi - lo || 1;
   const X = (i) => (i / (vals.length - 1)) * (w - 6) + 3; const Y = (v) => h - 5 - ((v - lo) / span) * (h - 12);
   const line = pts.map((p, k) => `${k ? 'L' : 'M'}${X(p.i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
   const last = pts[pts.length - 1];
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${area ? `<path d="${line} L${X(last.i).toFixed(1)},${h} L${X(pts[0].i).toFixed(1)},${h} Z" fill="${color}" opacity=".14"/>` : ''}<path d="${line}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${X(last.i).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="3.2" fill="${color}"/></svg>`;
+  return `<svg class="spark" data-spark="${tipData}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${area ? `<path d="${line} L${X(last.i).toFixed(1)},${h} L${X(pts[0].i).toFixed(1)},${h} Z" fill="${color}" opacity=".14"/>` : ''}<path d="${line}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${X(last.i).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="3.2" fill="${color}"/></svg>`;
 }
-function bars(vals, onIdx = vals.length - 1) {
+function bars(vals, onIdx = vals.length - 1, { labels = null, unit = '' } = {}) {
   const m = Math.max(...vals, 0.001);
-  return `<div class="bars" aria-hidden="true">${vals.map((v, i) => `<span class="${i === onIdx ? 'on' : ''}" style="height:${Math.max(6, Math.round((v / m) * 100))}%"></span>`).join('')}</div>`;
+  return `<div class="bars" aria-hidden="true">${vals.map((v, i) => `<span class="${i === onIdx ? 'on' : ''}" data-tip="${esc((labels && labels[i] ? labels[i] + ' · ' : '') + (Math.round(v * 10) / 10) + unit)}" style="height:${Math.max(6, Math.round((v / m) * 100))}%"></span>`).join('')}</div>`;
 }
 function loadChart(state, end) {
   const ser = loadSeries(state, end, 42); const W = 320; const H = 96;
@@ -73,7 +74,7 @@ export function viewHome() {
 <div class="sub">${rd.score != null ? 'Calculé à partir de ton bilan du matin et de ta charge récente.' : 'Ça prend 20 secondes, à la voix ou au toucher.'}</div></section>`;
 
   const volCard = `<section class="gc"><div class="gt"><span>Volume hebdo</span></div>
-<div class="big">${f1(thisWeek.hours)}<small>h</small></div>${bars(wk.map((w) => w.hours))}<div class="sub">${thisWeek.sessions} séance${thisWeek.sessions > 1 ? 's' : ''} cette semaine</div></section>`;
+<div class="big">${f1(thisWeek.hours)}<small>h</small></div>${bars(wk.map((w) => w.hours), undefined, { labels: wk.map((w) => 'sem. du ' + fmtDateShort(w.start)), unit: ' h' })}<div class="sub">${thisWeek.sessions} séance${thisWeek.sessions > 1 ? 's' : ''} cette semaine</div></section>`;
 
   const lastCard = last ? `<section class="gc"><div class="gt"><span>Dernière séance</span></div>
 <div class="big">${n0(last.min)}<small>min</small></div><div class="sub"><b style="color:var(--text)">${esc(last.label)}</b><br>${fmtDateShort(last.date)} · ${WORKOUT_TYPES[last.type] || ''}${last.km ? ` · ${f1(last.km)} km` : ''} · effort ${last.rpe}/10</div></section>`
@@ -96,7 +97,7 @@ export function viewHome() {
   return `<div class="view">
 <div class="hdr" style="align-items:center"><div class="t"><div class="eyebrow">${fmtDateLong(d)} · Semaine ${isoWeek(d)}</div></div><a class="ibtn" href="#settings" aria-label="Réglages">${IC.gear(20)}</a></div>
 <h1 class="headline">${headlineHtml(rd.score)}</h1>
-<div class="statline">${stats.map((x) => `<span>${x}</span>`).join('')}</div>
+<div class="statline">${stats.slice(0, 3).map((x) => `<span>${x}</span>`).join('')}</div>
 <div class="actions"><button class="pillbtn pri" data-act="askcoach" data-q="">${IC.mic(15)} Demander au coach</button><button class="pillbtn" data-act="checkin">Bilan du matin</button><button class="pillbtn" data-act="addworkout">${IC.plus(14)} Séance</button></div>
 ${rdyCard}<div class="grid2">${volCard}${lastCard}${goalCard}${nutCard}</div>${rhythmCard}${loadCard}</div>`;
 }
@@ -126,11 +127,11 @@ export function viewHealth() {
 <div class="actions"><button class="pillbtn pri" data-act="checkin">${c ? 'Modifier mon bilan' : 'Faire mon bilan du matin'}</button><button class="pillbtn" data-act="healthimport">Importer Santé / montre</button><button class="pillbtn" data-act="addweight">Pesée</button></div>
 <div class="grid2">
 <section class="gc full"><div class="gt"><span>Pas</span><span>objectif ${n0(s.profile.stepGoal || 8000)}</span></div><div class="rdy"><div class="ring" style="width:96px;height:96px">${ring((stepNow || 0) / (s.profile.stepGoal || 8000), 96, 9, 'var(--f)')}<div class="mid"><b style="font-size:20px">${stepNow != null ? n0(stepNow) : '–'}</b><span>AUJ.</span></div></div><div style="flex:1;min-width:0">${bars(stepSeries.map((x) => x.v || 0), 6)}<div class="sub">7 derniers jours${stepNow == null ? ' · dis tes pas au coach ou importe-les depuis Santé' : ''}</div></div></div></section>
-<section class="gc"><div class="gt"><span>Sommeil</span><span>${sAvg != null ? 'moy. ' + fmtH(sAvg) : ''}</span></div><div class="rdy" style="justify-content:center"><div class="ring" style="width:104px;height:104px">${ring(sleepH / 8, 104, 9)}<div class="mid"><b style="font-size:24px">${sv != null ? fmtH(sv) : '–'}</b><span>OBJ. 8 H</span></div></div></div>${spark(sl.map((x) => x.v), { color: 'var(--acc)' })}</section>
-<section class="gc"><div class="gt"><span>VFC</span></div><div class="big">${hv != null ? Math.round(hv) : '–'}<small>ms</small></div>${spark(hrv.map((x) => x.v), { color: 'var(--f)' })}<div class="sub">${hv != null ? 'Dernière valeur saisie' : 'Dis ta VFC au coach si ta montre la donne'}</div></section>
+<section class="gc"><div class="gt"><span>Sommeil</span><span>${sAvg != null ? 'moy. ' + fmtH(sAvg) : ''}</span></div><div class="rdy" style="justify-content:center"><div class="ring" style="width:104px;height:104px">${ring(sleepH / 8, 104, 9)}<div class="mid"><b style="font-size:24px">${sv != null ? fmtH(sv) : '–'}</b><span>OBJ. 8 H</span></div></div></div>${spark(sl.map((x) => x.v), { labels: sl.map((x) => fmtDateShort(x.d)), unit: ' h', color: 'var(--acc)' })}</section>
+<section class="gc"><div class="gt"><span>VFC</span></div><div class="big">${hv != null ? Math.round(hv) : '–'}<small>ms</small></div>${spark(hrv.map((x) => x.v), { labels: hrv.map((x) => fmtDateShort(x.d)), unit: ' ms', color: 'var(--f)' })}<div class="sub">${hv != null ? 'Dernière valeur saisie' : 'Dis ta VFC au coach si ta montre la donne'}</div></section>
 <section class="gc"><div class="gt"><span>Stress</span><span>${lastVal(st) != null ? lastVal(st) + '/5' : ''}</span></div><svg viewBox="0 0 160 78" width="100%" height="78" aria-hidden="true">${bubbles || '<line x1="0" y1="70" x2="160" y2="70" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 4"/>'}</svg><div class="sub">1 = calme, 5 = très stressé</div></section>
-<section class="gc"><div class="gt"><span>Énergie</span><span>${lastVal(en) != null ? lastVal(en) + '/5' : ''}</span></div>${bars(en.map((x) => x.v || 0), 13)}<div class="sub">Courbatures : ${lastVal(so) != null ? lastVal(so) + '/5' : '–'}</div></section>
-<section class="gc"><div class="gt"><span>FC repos</span></div><div class="big">${rv != null ? Math.round(rv) : '–'}<small>bpm</small></div>${spark(rhr.map((x) => x.v), { color: 'var(--p)' })}</section>
+<section class="gc"><div class="gt"><span>Énergie</span><span>${lastVal(en) != null ? lastVal(en) + '/5' : ''}</span></div>${bars(en.map((x) => x.v || 0), 13, { labels: en.map((x) => fmtDateShort(x.d)), unit: '/5' })}<div class="sub">Courbatures : ${lastVal(so) != null ? lastVal(so) + '/5' : '–'}</div></section>
+<section class="gc"><div class="gt"><span>FC repos</span></div><div class="big">${rv != null ? Math.round(rv) : '–'}<small>bpm</small></div>${spark(rhr.map((x) => x.v), { labels: rhr.map((x) => fmtDateShort(x.d)), unit: ' bpm', color: 'var(--p)' })}</section>
 <a class="gc" href="#track" style="text-decoration:none;color:inherit"><div class="gt"><span>Poids</span><span>tendance 7 j</span></div><div class="big">${lastW ? f1(lastW.avg) : '–'}<small>kg</small></div>${spark(wSpark, { color: 'var(--g)' })}</a>
 </div>
 <section class="gc full" style="grid-column:auto"><div class="gt"><span>Derniers bilans</span></div>${Object.keys(s.checkins).sort().reverse().slice(0, 5).map((x) => { const k = s.checkins[x]; const r = readiness(s, x); return `<div class="mrow"><span>${fmtDateShort(x)}</span><b>${r.score != null ? `forme ${r.score}` : '–'}${k.note ? `<i>${esc(k.note)}</i>` : ''}</b></div>`; }).join('') || '<div class="sub" style="font-size:13px">Aucun bilan pour l’instant.</div>'}</section>
@@ -152,7 +153,7 @@ export function viewTraining() {
 <h1 class="headline">Ta charge est <em>${form.label.toLowerCase()}</em>.</h1>
 <div class="statline"><span>Cette semaine <b>${f1(cur.hours)} h</b></span><span>Séances <b>${cur.sessions}</b></span>${form.ratio != null ? `<span>Ratio <b>${f1(form.ratio)}</b></span>` : ''}</div>
 <div class="actions"><button class="pillbtn pri" data-act="addworkout">${IC.plus(14)} Ajouter une séance</button><button class="pillbtn" data-act="askcoach" data-q="Fais le point sur mon entraînement et ma récupération.">Demander au coach</button></div>
-<section class="gc full"><div class="gt"><span>Volume par semaine</span><span>${f1(cur.hours)} h</span></div>${bars(wk.map((w) => w.hours))}<div class="legend">${wk.map((w) => `<span>${fmtDateShort(w.start).replace('.', '')}</span>`).join('')}</div></section>
+<section class="gc full"><div class="gt"><span>Volume par semaine</span><span>${f1(cur.hours)} h</span></div>${bars(wk.map((w) => w.hours), undefined, { labels: wk.map((w) => 'sem. du ' + fmtDateShort(w.start)), unit: ' h' })}<div class="legend">${wk.map((w) => `<span>${fmtDateShort(w.start).replace('.', '')}</span>`).join('')}</div></section>
 <section class="gc full"><div class="gt"><span>Charge d’entraînement</span>${toneTag(form.tone, form.label)}</div>${loadChart(s, d)}<div class="legend"><span><i style="background:var(--acc)"></i>7 derniers jours</span><span><i style="background:rgba(255,255,255,.55)"></i>habituelle</span></div><div class="sub">La charge = durée × effort ressenti. Un ratio entre 0,8 et 1,3 est la zone idéale pour progresser.</div></section>
 <section class="gc full"><div class="gt"><span>Semaine type</span><a href="#week" style="color:var(--acc);text-decoration:none">Modifier</a></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${dayChips}</div></section>
 <section class="gc full"><div class="gt"><span>Dernières séances</span></div>${rec.length ? rec.map((w) => `<div class="mrow" style="align-items:center"><span style="flex:1;min-width:0"><b style="color:var(--text)">${esc(w.label)}</b><br><span style="font-size:11.5px;font-weight:600">${fmtDateShort(w.date)} · ${WORKOUT_TYPES[w.type] || ''} · ${n0(w.min)} min${w.km ? ' · ' + f1(w.km) + ' km' : ''} · effort ${w.rpeEst ? '~' : ''}${w.rpe}/10</span></span><button class="step" data-act="delworkout" data-id="${w.id}" aria-label="Supprimer ${esc(w.label)}">${IC.trash(15)}</button></div>`).join('') : '<div class="sub" style="font-size:13px">Aucune séance pour l’instant. Dis « j’ai fait 45 minutes de course » au coach.</div>'}</section>
@@ -165,20 +166,17 @@ export function viewTraining() {
 // =====================================================================
 const CAT = { notes: ['Notes', '#8CC0FF'], goals: ['Objectifs', '#F6C560'], workouts: ['Séances', '#6FE3A4'], checkins: ['Bilans', '#A5B1FF'], meals: ['Repas', '#FF9274'], weights: ['Pesées', '#F2F2F2'] };
 function graphSvg(s) {
-  const items = [];
-  (s.notes || []).forEach((n) => items.push(['notes', n.id]));
-  (s.goals || []).forEach((g) => items.push(['goals', g.id]));
-  Object.entries(s.workouts || {}).forEach(([d, a]) => a.forEach((w) => items.push(['workouts', w.id])));
-  Object.keys(s.checkins || {}).forEach((d) => items.push(['checkins', 'c' + d]));
-  Object.entries(s.log || {}).forEach(([d, a]) => a.forEach((e) => items.push(['meals', e.id])));
-  Object.keys(s.weights || {}).forEach((d) => items.push(['weights', 'w' + d]));
-  const keys = Object.keys(CAT); const centers = { notes: [130, 90], goals: [180, 60], workouts: [240, 120], checkins: [100, 150], meals: [200, 170], weights: [270, 60] };
-  const sample = items.length > 260 ? items.filter((_, i) => i % Math.ceil(items.length / 260) === 0) : items;
-  const nodes = sample.map(([k, id], i) => { const r = rng(hashStr(k + id)); const a = r() * 6.283; const rad = Math.sqrt(r()) * 52; const [cx, cy] = centers[k]; return { k, x: cx + Math.cos(a) * rad * 1.3, y: cy + Math.sin(a) * rad * 0.8, i }; });
-  const links = []; const lastBy = {};
-  nodes.forEach((n) => { if (lastBy[n.k]) links.push([lastBy[n.k], n]); lastBy[n.k] = n; });
-  keys.forEach((k, i) => { const a = lastBy[k]; const b = lastBy[keys[(i + 1) % keys.length]]; if (a && b) links.push([a, b]); });
-  return `<svg class="graph" viewBox="0 0 340 230" role="img" aria-label="Graphe de ce que le coach sait de toi">${links.map(([a, b]) => `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="rgba(255,255,255,.13)" stroke-width=".7"/>`).join('')}${nodes.map((n) => `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.k === 'notes' || n.k === 'goals' ? 3.4 : 2}" fill="${CAT[n.k][1]}" opacity=".9"/>`).join('')}</svg>`;
+  const pts = [];
+  const add = (k, label) => pts.push({ k, t: String(label).slice(0, 70) });
+  (s.notes || []).forEach((n) => add('notes', n.text));
+  (s.goals || []).forEach((g) => add('goals', g.text));
+  Object.entries(s.workouts || {}).forEach(([d, a]) => a.forEach((w) => add('workouts', `${w.label} · ${fmtDateShort(d)}`)));
+  Object.keys(s.checkins || {}).forEach((d) => add('checkins', `Bilan · ${fmtDateShort(d)}`));
+  Object.entries(s.log || {}).forEach(([d, a]) => a.forEach((e) => add('meals', `${e.name} · ${fmtDateShort(d)}`)));
+  Object.keys(s.weights || {}).forEach((d) => add('weights', `Pesée · ${fmtDateShort(d)}`));
+  const step = pts.length > 220 ? Math.ceil(pts.length / 220) : 1;
+  const data = pts.filter((_, i) => i % step === 0).map((p) => ({ ...p, c: CAT[p.k][1], g: CAT[p.k][0] }));
+  return `<canvas class="cloud" data-cloud="${esc(JSON.stringify(data))}" height="260" role="img" aria-label="Nuage 3D de ce que le coach sait de toi"></canvas>`;
 }
 export function viewMemory() {
   const s = S(); const cnt = memoryCounts(s);

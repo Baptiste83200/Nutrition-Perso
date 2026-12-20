@@ -3,6 +3,7 @@ import { load, getState, subscribe } from './store.js';
 import { render, actions, inputs, changes, setRerender } from './views.js';
 import { athleteActions, athleteInputs } from './athlete.js';
 import { tabbar, $ } from './ui.js';
+import { enhance, routeChanged } from './fx.js';
 import { initCoach } from './coach.js';
 
 Object.assign(actions, athleteActions); Object.assign(inputs, athleteInputs);
@@ -26,6 +27,7 @@ function paint({ keepScroll }) {
   window.scrollTo(0, y);
   document.title = 'Coach';
   r.after?.();
+  try { enhance(app, { animate: routeChanged(location.hash) }); } catch (e) { console.warn('fx', e); }
 }
 const rerender = () => { applyTheme(); paint({ keepScroll: true }); };
 setRerender(rerender);
