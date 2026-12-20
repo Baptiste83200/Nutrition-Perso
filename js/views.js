@@ -10,6 +10,7 @@ import { RECIPES, RECIPE_BY_ID, PANTRY } from './recipes.js';
 import { getState, update, uid, today, replaceState, resetAll, hasStorage } from './store.js';
 import { esc, $, $$, num, IC, header, bar, tiles, tile, macroLine, seg, chips, openSheet, closeSheet, toast } from './ui.js';
 import { startScan } from './scan.js';
+import { VERSION } from './version.js';
 import { viewHome, viewHealth, viewTraining, viewMemory } from './athlete.js';
 
 const S = () => getState();
@@ -467,7 +468,7 @@ ${hasStorage() ? '' : '<p class="small bb" style="color:var(--danger)">Le stocka
 <button class="btn ghost sm" data-act="export">Exporter une sauvegarde</button>
 <label class="btn ghost sm" style="cursor:pointer">Importer une sauvegarde<input type="file" accept="application/json,.json" data-change="import" style="display:none"></label>
 <button class="btn danger sm" data-act="reset">Tout effacer</button></section>
-<p class="small mut" style="text-align:center">Coach · version 10 · valeurs indicatives</p>
+<p class="small mut" style="text-align:center">Coach · version ${VERSION} · valeurs indicatives</p>
 </div>`;
 }
 

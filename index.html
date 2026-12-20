@@ -13,6 +13,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
+<script>
+// Applique le thème tout de suite, avant l'affichage, pour éviter un éclair de la mauvaise couleur au rechargement.
+try{var t=(JSON.parse(localStorage.getItem('nutriperso:v1'))||{}).profile;t=t&&t.theme;if(['light','dark','mountain','dawn','night'].indexOf(t)>-1)document.documentElement.setAttribute('data-theme',t);else if(!t)document.documentElement.setAttribute('data-theme','mountain')}catch(e){document.documentElement.setAttribute('data-theme','mountain')}
+</script>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>

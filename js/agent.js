@@ -416,6 +416,11 @@ async function gemini(body, cfg, attempt = 0) {
   return res.json();
 }
 
+// Le service refuse un outil dont l'objet de paramètres est vide : on retire alors `parameters`.
+export function cleanTools() {
+  return TOOLS.map((t) => (t.parameters && (!t.parameters.properties || !Object.keys(t.parameters.properties).length) ? { name: t.name, description: t.description } : t));
+}
+
 // Historique conservé tant que l'app est ouverte.
 let history = [];
 export const resetConversation = () => { history = []; };
@@ -441,7 +446,7 @@ export async function ask(userText, { onTool } = {}) {
       const data = await gemini({
         systemInstruction: { parts: [{ text: systemPrompt() }] },
         contents: trimmed(),
-        tools: [{ functionDeclarations: TOOLS }],
+        tools: [{ functionDeclarations: cleanTools() }],
         generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
       }, cfg);
       const cand = data.candidates?.[0];
@@ -520,6 +525,26 @@ export async function synthesize(text) {
     if (e.name === 'AbortError') { ttsCooldown = Date.now() + 60000; dbg('voix gemini : délai dépassé'); throw new CoachError('voix trop lente', 'tts'); }
     throw e;
   } finally { clearTimeout(timer); }
+}
+
+// Diagnostic de bout en bout : chaque ligne dit si l'étape marche, et sinon pourquoi.
+export async function diagnose(version) {
+  const out = []; const cfg = getCfg();
+  const step = async (label, fn) => { try { const d = await fn(); out.push({ label, ok: true, detail: d || '' }); } catch (e) { out.push({ label, ok: false, detail: String(e.message || e).slice(0, 200) }); } };
+  out.push({ label: 'Version de l’app', ok: true, detail: String(version) });
+  out.push({ label: 'Clé Gemini', ok: !!cfg.key, detail: cfg.key ? `${cfg.key.slice(0, 4)}… (${cfg.key.length} caractères)` : 'absente' });
+  if (!cfg.key) return out;
+  await step(`Réponse texte (${cfg.model})`, async () => { const t0 = Date.now(); const d = await gemini({ contents: [{ role: 'user', parts: [{ text: 'Réponds uniquement : OK' }] }], generationConfig: { maxOutputTokens: 256 } }, cfg); return `${((Date.now() - t0) / 1000).toFixed(1)} s · « ${(d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim().slice(0, 40)} »`; });
+  await step('Outils du coach (saisie, suppression…)', async () => {
+    const d = await gemini({ systemInstruction: { parts: [{ text: systemPrompt() }] }, contents: [{ role: 'user', parts: [{ text: 'Combien de calories me reste-t-il aujourd’hui ?' }] }], tools: [{ functionDeclarations: cleanTools() }], generationConfig: { maxOutputTokens: 1024 } }, cfg);
+    const parts = d.candidates?.[0]?.content?.parts || []; return parts.some((p) => p.functionCall) ? `outil appelé : ${parts.find((p) => p.functionCall).functionCall.name}` : parts.length ? 'réponse reçue' : 'réponse vide';
+  });
+  await step('Voix naturelle Gemini', async () => { const a = await synthesize('Test.'); return `${Math.round(a.data.length / 1365)} ms d’audio`; });
+  const vs = typeof speechSynthesis !== 'undefined' ? speechSynthesis.getVoices().filter((v) => /^fr/i.test(v.lang)) : [];
+  out.push({ label: 'Voix de l’iPhone', ok: vs.length > 0, detail: vs.length ? vs[0].name : 'aucune voix française trouvée' });
+  out.push({ label: 'Reconnaissance vocale Safari', ok: !!(window.SpeechRecognition || window.webkitSpeechRecognition), detail: window.SpeechRecognition || window.webkitSpeechRecognition ? 'disponible' : 'indisponible (le mode enregistrement sera utilisé)' });
+  out.push({ label: 'Mode d’écoute', ok: true, detail: cfg.stt === 'record' ? 'enregistrement' : 'Safri auto'.replace('Safri', 'Safari') });
+  return out;
 }
 
 export async function testKey(key, model) {

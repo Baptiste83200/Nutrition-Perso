@@ -2,7 +2,8 @@
 import { getState, subscribe, today } from './store.js';
 import { targetsFor, sumLog, n0 } from './calc.js';
 import { esc, IC, openSheet, closeSheet, sheetEl, toast, $ } from './ui.js';
-import { ask, getCfg, setCfg, resetConversation, transcribe, testKey, CoachError, dbg, getLog, synthesize, voiceAvailable } from './agent.js';
+import { ask, getCfg, setCfg, resetConversation, transcribe, testKey, CoachError, dbg, getLog, synthesize, voiceAvailable, diagnose } from './agent.js';
+import { VERSION } from './version.js';
 import {
   hasRecognition, hasSynthesis, hasRecorder, listenNative, listenRecorded, stopListening, finishListening, speak, speakable, stopSpeaking, primeAudio, playPcm,
 } from './voice.js';
@@ -244,6 +245,7 @@ function settingsSheet() {
 <label class="navrow" style="gap:12px"><span class="lb">Forcer l’écoute par enregistrement<br><small class="mut">À activer si le micro ne répond pas</small></span><input id="cs-rec" type="checkbox" ${cfg.stt === 'record' ? 'checked' : ''} style="width:22px;height:22px"></label>
 <button class="btn" id="cs-save">Enregistrer et tester</button>
 <button class="btn ghost sm" id="cs-voice">Tester la voix du coach</button>
+<button class="btn ghost sm" id="cs-diag">Diagnostic complet</button>
 <button class="btn ghost sm" id="cs-log">Voir le journal technique</button>
 <button class="btn ghost sm" id="cs-reset">Nouvelle conversation</button>
 <p class="small mut">Clé gratuite : aistudio.google.com/apikey. Elle reste sur cet appareil, et n’est pas incluse dans les sauvegardes. Écoute actuelle : ${hasRecognition && cfg.stt !== 'record' ? 'reconnaissance vocale de Safari' : 'enregistrement transcrit par Gemini'}.</p>`);
@@ -259,6 +261,11 @@ function settingsSheet() {
   $('#cs-voice', sh).addEventListener('click', async () => {
     primeAudio(); setCfg({ cloudVoice: $('#cs-cloud', sh).checked }); toast('Je lis…');
     run++; await voiceReply('Bonjour, je suis ton coach. Tu m’entends bien ?', run);
+  });
+  $('#cs-diag', sh).addEventListener('click', async () => {
+    const box = openSheet(`<h3>Diagnostic</h3><p class="mut">Je teste chaque étape. Fais une capture d’écran du résultat si quelque chose est rouge.</p><div id="dg" class="list"><div class="sub">Test en cours…</div></div>`);
+    const res = await diagnose(VERSION);
+    $('#dg', box).innerHTML = res.map((r) => `<div class="noterow" style="flex-direction:row;gap:10px;align-items:flex-start"><span style="font-size:18px;line-height:1.1">${r.ok ? '✅' : '❌'}</span><div style="min-width:0"><div class="k" style="color:var(--text)">${esc(r.label)}</div><div class="t" style="word-break:break-word">${esc(r.detail)}</div></div></div>`).join('');
   });
   $('#cs-log', sh).addEventListener('click', () => {
     openSheet(`<h3>Journal technique</h3><p class="small mut">Fais une capture d’écran de cette page si le coach ne répond pas.</p><pre style="white-space:pre-wrap;font-size:12px;line-height:1.4;margin:0;max-height:55vh;overflow:auto">${esc(getLog().join('\n') || 'Vide pour le moment.')}</pre>`);
