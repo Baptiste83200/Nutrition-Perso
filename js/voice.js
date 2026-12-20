@@ -120,8 +120,8 @@ export function listenRecorded({ onLevel, maxMs = 30000, waitMs = 9000 } = {}) {
       let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
       const rms = Math.sqrt(sum / data.length); onLevel?.(rms);
       const now = performance.now();
-      if (n < 5) { noise = Math.max(noise, rms); n++; } // les premiers blocs servent à mesurer le bruit ambiant
-      const thr = Math.max(0.02, noise * 2.8);
+      if (n < 5) { noise += rms / 5; n++; } // les premiers blocs servent à mesurer le bruit ambiant
+      const thr = Math.max(0.02, noise * 2.5);
       if (rms > thr) { speech = true; silentSince = 0; } else if (speech && !silentSince) silentSince = now;
       if (speech) chunks.push(new Float32Array(data)); else { chunks.push(new Float32Array(data)); if (chunks.length > 6) chunks.shift(); } // petit tampon avant la parole
       if (speech && silentSince && now - silentSince > 1400) finish(false);

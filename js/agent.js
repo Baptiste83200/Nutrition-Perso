@@ -251,6 +251,14 @@ let history = [];
 export const resetConversation = () => { history = []; };
 export const hasConversation = () => history.length > 0;
 
+// Garde les derniers échanges, en commençant toujours par un message texte de l'utilisateur
+// (sinon le service refuse une réponse d'outil sans l'appel qui la précède).
+function trimmed() {
+  const h = history.slice(-40);
+  while (h.length > 1 && !(h[0].role === 'user' && h[0].parts[0]?.text !== undefined)) h.shift();
+  return h;
+}
+
 // Envoie un message utilisateur et renvoie { text, notes }.
 export async function ask(userText, { onTool } = {}) {
   const cfg = getCfg();
@@ -261,16 +269,16 @@ export async function ask(userText, { onTool } = {}) {
     for (let round = 0; round < 7; round++) {
       const data = await gemini({
         systemInstruction: { parts: [{ text: systemPrompt() }] },
-        contents: history.slice(-40),
+        contents: trimmed(),
         tools: [{ functionDeclarations: TOOLS }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 700 },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
       }, cfg);
       const cand = data.candidates?.[0];
       const content = cand?.content;
       const parts = content?.parts || [];
       if (!parts.length) {
         if (data.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY') throw new CoachError('Je n’ai pas pu répondre à ça. Reformule ?', 'blocked');
-        throw new CoachError('Réponse vide du service. Réessaie.', 'empty');
+        throw new CoachError(cand?.finishReason === 'MAX_TOKENS' ? 'Ma réponse a été coupée. Redis-moi ça plus simplement ?' : 'Réponse vide du service. Réessaie.', 'empty');
       }
       history.push({ role: 'model', parts });
       const calls = parts.filter((p) => p.functionCall);
@@ -301,13 +309,13 @@ export async function transcribe(wavBase64) {
       { text: 'Transcris fidèlement cet enregistrement en français, mot pour mot, sans commentaire. Si on n’entend aucune parole, réponds uniquement : (silence)' },
       { inlineData: { mimeType: 'audio/wav', data: wavBase64 } },
     ] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 300 },
+    generationConfig: { temperature: 0, maxOutputTokens: 2048 },
   }, cfg);
   const t = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
   return /^\(?silence\)?\.?$/i.test(t) ? '' : t;
 }
 
 export async function testKey(key, model) {
-  const data = await gemini({ contents: [{ role: 'user', parts: [{ text: 'Réponds uniquement : OK' }] }], generationConfig: { maxOutputTokens: 20 } }, { ...getCfg(), key, model });
+  const data = await gemini({ contents: [{ role: 'user', parts: [{ text: 'Réponds uniquement : OK' }] }], generationConfig: { maxOutputTokens: 256 } }, { ...getCfg(), key, model });
   return !!data.candidates?.length;
 }

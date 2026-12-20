@@ -13,6 +13,7 @@ let conv = false;         // mode conversation (écoute en boucle)
 let run = 0;              // jeton : change quand on arrête, pour ignorer les réponses tardives
 let sttMode = hasRecognition ? 'native' : 'record';
 let unsub = null;
+let fit = null;
 
 const STATUS = {
   idle: 'Appuie sur le micro pour parler',
@@ -76,6 +77,12 @@ function open() {
 <button class="orb" id="ch-mic" data-mode="idle" aria-label="Parler au coach">${IC.mic(30)}</button></div>`;
   document.body.appendChild(root);
   document.body.classList.add('coach-open');
+  // Sur iPhone, le clavier réduit la zone visible : on cale l'écran dessus pour garder le champ de texte visible.
+  const vv = window.visualViewport;
+  if (vv) {
+    fit = () => { if (!root) return; root.style.bottom = 'auto'; root.style.height = `${vv.height}px`; root.style.top = `${vv.offsetTop}px`; };
+    vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+  }
 
   $('#ch-close', root).addEventListener('click', close);
   $('#ch-set', root).addEventListener('click', settingsSheet);
@@ -88,6 +95,7 @@ function open() {
 function close() {
   stopConversation();
   unsub?.(); unsub = null;
+  if (fit && window.visualViewport) { window.visualViewport.removeEventListener('resize', fit); window.visualViewport.removeEventListener('scroll', fit); fit = null; }
   root?.remove(); root = null;
   document.body.classList.remove('coach-open');
 }
@@ -109,6 +117,7 @@ function bindSetup(scope) {
 // ---------- Conversation ----------
 function toggleConversation() {
   if (conv) { stopConversation(); return; }
+  if (mode === 'thinking') return;
   if (!getCfg().key) { toast('Ajoute d’abord ta clé Gemini'); return; }
   unlockSpeech();
   conv = true; run++; loop(run);
@@ -152,6 +161,7 @@ async function loop(my) {
     }
     empty = 0;
     if (!(await exchange(text, my, true))) return;
+    await new Promise((r) => setTimeout(r, 350)); // laisse iOS rendre le micro après la voix
   }
 }
 
