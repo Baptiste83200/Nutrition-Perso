@@ -8,7 +8,7 @@ import { WORKOUT_TYPES, readiness, readinessLabel, formState, weeklyHours, recen
 
 // ---------- Réglages (hors sauvegarde de l'app : la clé ne sort jamais de l'appareil) ----------
 const CFG_KEY = 'nutriperso:coach';
-const CFG_DEFAULT = { key: '', model: 'gemini-2.5-flash', speak: true, stt: 'auto', cloudVoice: true, voiceName: 'Kore', ttsModel: 'gemini-2.5-flash-preview-tts' };
+const CFG_DEFAULT = { key: '', model: 'gemini-3-flash-preview', speak: true, stt: 'auto', cloudVoice: true, voiceName: 'Kore', ttsModel: 'gemini-2.5-flash-preview-tts' };
 export function getCfg() {
   try { return { ...CFG_DEFAULT, ...(JSON.parse(localStorage.getItem(CFG_KEY)) || {}) }; } catch (e) { return { ...CFG_DEFAULT }; }
 }
@@ -383,10 +383,12 @@ Si on te dit juste bonjour, réponds brièvement et demande ce qu’il a mangé 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 export class CoachError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 
-let thinkingOk = true; // passe à false si le modèle refuse de désactiver la réflexion
+const noThink = new Set(); // modèles qui refusent la configuration de réflexion
+const thinkCfg = (m) => (/gemini-3|-latest$/.test(m) ? { thinkingLevel: 'minimal' } : { thinkingBudget: 0 });
 async function geminiOne(body, cfg, attempt = 0) {
   if (!cfg.key) throw new CoachError('Colle d’abord ta clé Gemini dans les réglages du coach.', 'nokey');
-  const payload = thinkingOk ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingBudget: 0 } } } : body;
+  const thinkingOk = !noThink.has(cfg.model);
+  const payload = thinkingOk ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: thinkCfg(cfg.model) } } : body;
   const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), cfg.timeout || 60000); const t0 = Date.now();
   let res;
   try {
@@ -400,7 +402,7 @@ async function geminiOne(body, cfg, attempt = 0) {
   dbg(`gemini → ${res.status} en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   if (res.status === 400 && thinkingOk) {
     let d = ''; try { d = (await res.clone().json())?.error?.message || ''; } catch (e) { /* ignore */ }
-    if (/thinking/i.test(d)) { thinkingOk = false; dbg('réflexion non désactivable, nouvel essai'); return geminiOne(body, cfg, attempt); }
+    if (/thinking/i.test(d)) { noThink.add(cfg.model); dbg('réflexion non désactivable, nouvel essai'); return geminiOne(body, cfg, attempt); }
   }
   if ((res.status === 503 || res.status === 500) && attempt < 2) { await new Promise((r) => setTimeout(r, 1200 * (attempt + 1))); return geminiOne(body, cfg, attempt + 1); }
   if (res.status === 429 && attempt < 1) { await new Promise((r) => setTimeout(r, 2500)); return geminiOne(body, cfg, attempt + 1); }
@@ -418,7 +420,7 @@ async function geminiOne(body, cfg, attempt = 0) {
 
 // Chaîne de secours : si un modèle refuse ou n'existe pas pour cette clé, on essaie le suivant,
 // puis ceux que la clé déclare réellement disponibles. Le modèle qui marche est mémorisé.
-const MODEL_CHAIN = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.0-flash'];
+const MODEL_CHAIN = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 export async function listModels(key) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
   if (!res.ok) { let d = ''; try { d = (await res.json())?.error?.message || ''; } catch (e) { /* ignore */ } throw new CoachError(`Liste des modèles refusée (${res.status}) ${d.slice(0, 100)}`, 'http'); }
@@ -427,7 +429,7 @@ export async function listModels(key) {
 }
 const usable = (n) => /^gemini-/.test(n) && !/tts|image|live|audio|embedding|robotics|computer|vision|learnlm|exp\b|-latest-/.test(n);
 async function gemini(body, cfg) {
-  const first = !cfg.model || /-latest$/.test(cfg.model) ? MODEL_CHAIN[0] : cfg.model; // les alias « latest » sont lents : on les évite
+  const first = !cfg.model || cfg.model === 'gemini-2.5-flash' || cfg.model === 'gemini-flash-latest' ? MODEL_CHAIN[0] : cfg.model;
   const tried = []; const errs = [];
   const attempt = async (m) => {
     tried.push(m);

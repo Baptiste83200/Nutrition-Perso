@@ -251,7 +251,7 @@ function settingsSheet() {
 <p class="small mut">Clé gratuite : aistudio.google.com/apikey. Elle reste sur cet appareil, et n’est pas incluse dans les sauvegardes. Écoute actuelle : ${hasRecognition && cfg.stt !== 'record' ? 'reconnaissance vocale de Safari' : 'enregistrement transcrit par Gemini'}.</p>`);
   const sh = sheetEl();
   $('#cs-save', sh).addEventListener('click', async (ev) => {
-    const btn = ev.currentTarget; const key = $('#cs-key', sh).value.trim(); const model = $('#cs-model', sh).value.trim() || 'gemini-flash-latest';
+    const btn = ev.currentTarget; const key = $('#cs-key', sh).value.trim(); const model = $('#cs-model', sh).value.trim() || 'gemini-3-flash-preview';
     setCfg({ speak: $('#cs-speak', sh).checked, stt: $('#cs-rec', sh).checked ? 'record' : 'auto', cloudVoice: $('#cs-cloud', sh).checked });
     if (!key) { setCfg({ key: '', model }); closeSheet(); return; }
     btn.disabled = true; btn.textContent = 'Test en cours…';
