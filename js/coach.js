@@ -173,6 +173,9 @@ async function loop(my) {
     }
     empty = 0;
     if (!(await exchange(text, my, true))) return;
+    if (!getCfg().autoListen) { // iOS ne rend pas toujours le micro sans geste : un nouveau toucher relance proprement l'écoute
+      conv = false; setMode('idle'); say('Touche le micro pour répondre.'); return;
+    }
     await new Promise((r) => setTimeout(r, 350)); // laisse iOS rendre le micro après la voix
   }
 }
@@ -240,6 +243,7 @@ function settingsSheet() {
 <div class="field"><label for="cs-key">Clé API Gemini (gratuite)</label><input id="cs-key" class="input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(cfg.key)}" placeholder="Colle ta clé"></div>
 <div class="field"><label for="cs-model">Modèle</label><input id="cs-model" class="input" autocapitalize="off" spellcheck="false" value="${esc(cfg.model)}"></div>
 <label class="navrow" style="gap:12px"><span class="lb">Le coach répond à voix haute</span><input id="cs-speak" type="checkbox" ${cfg.speak ? 'checked' : ''} style="width:22px;height:22px"></label>
+<label class="navrow" style="gap:12px"><span class="lb">Écoute automatique après chaque réponse<br><small class="mut">Désactivée : touche le micro à chaque message (plus fiable sur iPhone)</small></span><input id="cs-auto" type="checkbox" ${cfg.autoListen ? 'checked' : ''} style="width:22px;height:22px"></label>
 <label class="navrow" style="gap:12px"><span class="lb">Voix naturelle Gemini<br><small class="mut">Sinon, voix de l’iPhone</small></span><input id="cs-cloud" type="checkbox" ${cfg.cloudVoice ? 'checked' : ''} style="width:22px;height:22px"></label>
 <div class="field"><label>Timbre de la voix</label><div class="chips" id="cs-vn">${['Kore', 'Aoede', 'Puck', 'Charon'].map((v) => `<button class="chip ${cfg.voiceName === v ? 'on' : ''}" data-v="${v}">${v}</button>`).join('')}</div></div>
 <label class="navrow" style="gap:12px"><span class="lb">Forcer l’écoute par enregistrement<br><small class="mut">À activer si le micro ne répond pas</small></span><input id="cs-rec" type="checkbox" ${cfg.stt === 'record' ? 'checked' : ''} style="width:22px;height:22px"></label>
@@ -252,7 +256,7 @@ function settingsSheet() {
   const sh = sheetEl();
   $('#cs-save', sh).addEventListener('click', async (ev) => {
     const btn = ev.currentTarget; const key = $('#cs-key', sh).value.trim(); const model = $('#cs-model', sh).value.trim() || 'gemini-3-flash-preview';
-    setCfg({ speak: $('#cs-speak', sh).checked, stt: $('#cs-rec', sh).checked ? 'record' : 'auto', cloudVoice: $('#cs-cloud', sh).checked });
+    setCfg({ speak: $('#cs-speak', sh).checked, stt: $('#cs-rec', sh).checked ? 'record' : 'auto', cloudVoice: $('#cs-cloud', sh).checked, autoListen: $('#cs-auto', sh).checked });
     if (!key) { setCfg({ key: '', model }); closeSheet(); return; }
     btn.disabled = true; btn.textContent = 'Test en cours…';
     try { await testKey(key, model); setCfg({ key, model }); toast('Clé valide ✓'); closeSheet(); const box = $('#ch-msgs'); if (box && !box.querySelector('.msg')) box.innerHTML = emptyHtml(); } catch (e) { toast(e.message || 'Échec du test'); btn.disabled = false; btn.textContent = 'Enregistrer et tester'; }

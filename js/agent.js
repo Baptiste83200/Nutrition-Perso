@@ -8,7 +8,7 @@ import { WORKOUT_TYPES, readiness, readinessLabel, formState, weeklyHours, recen
 
 // ---------- Réglages (hors sauvegarde de l'app : la clé ne sort jamais de l'appareil) ----------
 const CFG_KEY = 'nutriperso:coach';
-const CFG_DEFAULT = { key: '', model: 'gemini-3-flash-preview', speak: true, stt: 'auto', cloudVoice: true, voiceName: 'Kore', ttsModel: 'gemini-2.5-flash-preview-tts' };
+const CFG_DEFAULT = { key: '', model: 'gemini-3-flash-preview', speak: true, stt: 'auto', cloudVoice: true, autoListen: false, voiceName: 'Kore', ttsModel: 'gemini-2.5-flash-preview-tts' };
 export function getCfg() {
   try { return { ...CFG_DEFAULT, ...(JSON.parse(localStorage.getItem(CFG_KEY)) || {}) }; } catch (e) { return { ...CFG_DEFAULT }; }
 }
