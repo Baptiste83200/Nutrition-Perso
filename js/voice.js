@@ -102,7 +102,7 @@ export function listenNative({ onInterim } = {}) {
       }
       onInterim?.(text());
       // Safari ne coupe pas toujours tout seul : 1,7 s sans nouveau mot = fin de phrase.
-      clearTimeout(idleT); idleT = setTimeout(softStop, 1700);
+      clearTimeout(idleT); idleT = setTimeout(softStop, 2200);
     };
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') finish(reject, { code: 'denied' });
@@ -112,13 +112,13 @@ export function listenNative({ onInterim } = {}) {
     rec.onend = () => finish(resolve, { text: text() });
     // Si le moteur ne donne aucun signe de vie, on passe sur l'enregistrement.
     boot = setTimeout(() => { if (!alive) { try { rec.abort(); } catch (e) { /* ignore */ } finish(reject, { code: 'silent-engine' }); } }, 6000);
-    cap = setTimeout(softStop, 25000);
+    cap = setTimeout(softStop, 90000);
     try { rec.start(); } catch (e) { finish(reject, { code: 'error' }); }
   });
 }
 
 // Enregistrement avec détection de silence, encodé en WAV 16 kHz (transcrit ensuite par Gemini).
-export function listenRecorded({ onLevel, maxMs = 20000, waitMs = 9000 } = {}) {
+export function listenRecorded({ onLevel, maxMs = 60000, waitMs = 9000 } = {}) {
   return new Promise(async (resolve, reject) => {
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { reject({ code: 'denied' }); return; }
@@ -145,7 +145,7 @@ export function listenRecorded({ onLevel, maxMs = 20000, waitMs = 9000 } = {}) {
     timer = setInterval(() => {
       const now = performance.now();
       if (blocks === 0 && now - t0 > 2500) finish(false, { code: 'audio-dead' });
-      else if (speech && lastVoice && now - lastVoice > 1300) finish(false);
+      else if (speech && lastVoice && now - lastVoice > 1600) finish(false);
       else if (!speech && now - t0 > waitMs) finish(false);
       else if (now - t0 > maxMs) finish(false);
     }, 200);

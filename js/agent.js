@@ -17,6 +17,14 @@ export function setCfg(patch) {
   return next;
 }
 
+// ---------- Journal technique (pour comprendre ce qui se passe sur le téléphone) ----------
+const LOG = [];
+export function dbg(msg) {
+  const t = new Date(); const hh = [t.getHours(), t.getMinutes(), t.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':');
+  LOG.push(`${hh} ${String(msg).slice(0, 300)}`); if (LOG.length > 60) LOG.shift();
+}
+export const getLog = () => LOG.slice();
+
 // ---------- Outils ----------
 const round1 = (v) => Math.round((v || 0) * 10) / 10;
 const macroOut = (m) => ({ kcal: Math.round(m.kcal), proteines_g: round1(m.p), glucides_g: round1(m.g), lipides_g: round1(m.l), fibres_g: round1(m.f) });
@@ -210,6 +218,8 @@ COMMENT TU SAISIS
 - Avant d’enregistrer, assure-toi d’avoir pour chaque aliment : la quantité (en grammes ou en nombre d’unités) et, pour les féculents et viandes (riz, pâtes, poulet…), si c’est cru ou cuit. S’il manque quelque chose d’important, demande-le d’abord. Si l’utilisateur a dit « une assiette » ou « un peu », propose une quantité typique et demande confirmation.
 - Pense aux matières grasses de cuisson et aux sauces : demande-les si le plat s’y prête, sans insister.
 - Plusieurs aliments dans la même phrase : enregistre-les ensemble en un seul appel log_foods.
+- Si l'utilisateur raconte toute sa journée ou une longue liste : lance TOUTES les recherches search_food en même temps dans un seul tour (plusieurs appels d'outils à la fois), enregistre d'abord avec log_foods tout ce qui est clair, puis pose UNE question groupée et courte pour ce qui manque (cru ou cuit, quantités). N'attends jamais pour enregistrer ce qui est clair.
+- Termine TOUJOURS par une réponse parlée, même courte : jamais de silence.
 - Si l’aliment n’est pas dans la base : search_packaged_product pour un produit de marque, sinon estime avec log_custom en précisant « estimation ». Pour un plat de restaurant, estime et dis que c’est approximatif.
 - Après un enregistrement : confirme en une phrase (ce qui a été ajouté, les calories), puis donne ce qu’il reste dans la journée en calories et en protéines, avec un conseil utile si pertinent.
 - Si l’utilisateur se corrige (« non, c’était 200 grammes »), supprime l’ancienne ligne (get_day puis delete_entry) et ré-enregistre.
@@ -226,17 +236,30 @@ Si on te dit juste bonjour, réponds brièvement et demande ce qu’il a mangé 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 export class CoachError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 
+let thinkingOk = true; // passe à false si le modèle refuse de désactiver la réflexion
 async function gemini(body, cfg, attempt = 0) {
   if (!cfg.key) throw new CoachError('Colle d’abord ta clé Gemini dans les réglages du coach.', 'nokey');
+  const payload = thinkingOk ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingBudget: 0 } } } : body;
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 60000); const t0 = Date.now();
   let res;
   try {
     res = await fetch(`${API}/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: ctrl.signal,
     });
-  } catch (e) { throw new CoachError('Pas de connexion internet. Le coach a besoin du réseau.', 'net'); }
-  if (res.status === 503 && attempt < 2) { await new Promise((r) => setTimeout(r, 1200 * (attempt + 1))); return gemini(body, cfg, attempt + 1); }
+  } catch (e) {
+    dbg(`réseau : ${e.name === 'AbortError' ? 'délai dépassé (60 s)' : e.message}`);
+    throw new CoachError(e.name === 'AbortError' ? 'Le service met trop de temps à répondre. Réessaie, avec une phrase plus courte.' : 'Pas de connexion internet. Le coach a besoin du réseau.', 'net');
+  } finally { clearTimeout(timer); }
+  dbg(`gemini → ${res.status} en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  if (res.status === 400 && thinkingOk) {
+    let d = ''; try { d = (await res.clone().json())?.error?.message || ''; } catch (e) { /* ignore */ }
+    if (/thinking/i.test(d)) { thinkingOk = false; dbg('réflexion non désactivable, nouvel essai'); return gemini(body, cfg, attempt); }
+  }
+  if ((res.status === 503 || res.status === 500) && attempt < 2) { await new Promise((r) => setTimeout(r, 1200 * (attempt + 1))); return gemini(body, cfg, attempt + 1); }
+  if (res.status === 429 && attempt < 1) { await new Promise((r) => setTimeout(r, 4000)); return gemini(body, cfg, attempt + 1); }
   if (!res.ok) {
     let detail = ''; try { detail = (await res.json())?.error?.message || ''; } catch (e) { /* ignore */ }
+    dbg(`erreur ${res.status} : ${detail}`);
     if (res.status === 400 && /API key/i.test(detail)) throw new CoachError('Clé Gemini refusée. Vérifie-la dans les réglages du coach.', 'badkey');
     if (res.status === 403) throw new CoachError('Clé Gemini non autorisée. Vérifie-la dans les réglages du coach.', 'badkey');
     if (res.status === 404) throw new CoachError(`Modèle « ${cfg.model} » introuvable. Change le modèle dans les réglages du coach.`, 'model');
@@ -266,7 +289,8 @@ export async function ask(userText, { onTool } = {}) {
   const notes = [];
   const mark = history.length - 1;
   try {
-    for (let round = 0; round < 7; round++) {
+    dbg(`message : ${userText.slice(0, 120)}`);
+    for (let round = 0; round < 10; round++) {
       const data = await gemini({
         systemInstruction: { parts: [{ text: systemPrompt() }] },
         contents: trimmed(),
@@ -276,6 +300,7 @@ export async function ask(userText, { onTool } = {}) {
       const cand = data.candidates?.[0];
       const content = cand?.content;
       const parts = content?.parts || [];
+      dbg(`réponse : ${cand?.finishReason || '?'} · ${parts.map((p) => (p.functionCall ? 'outil ' + p.functionCall.name : p.text ? 'texte' : 'autre')).join(', ') || 'vide'}`);
       if (!parts.length) {
         if (data.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY') throw new CoachError('Je n’ai pas pu répondre à ça. Reformule ?', 'blocked');
         throw new CoachError(cand?.finishReason === 'MAX_TOKENS' ? 'Ma réponse a été coupée. Redis-moi ça plus simplement ?' : 'Réponse vide du service. Réessaie.', 'empty');
@@ -286,7 +311,8 @@ export async function ask(userText, { onTool } = {}) {
       const responses = [];
       for (const c of calls) {
         const { name, args } = c.functionCall;
-        onTool?.(name);
+        onTool?.(name, args || {});
+        dbg(`outil ${name} ${JSON.stringify(args || {}).slice(0, 160)}`);
         let out;
         try { out = await (HANDLERS[name] ? HANDLERS[name](args || {}) : { result: { erreur: `Outil inconnu : ${name}` } }); } catch (e) { out = { result: { erreur: String(e.message || e) } }; }
         if (out.note) notes.push(out.note);
@@ -294,7 +320,7 @@ export async function ask(userText, { onTool } = {}) {
       }
       history.push({ role: 'user', parts: responses });
     }
-    throw new CoachError('Je tourne en rond. Redis-moi ça plus simplement ?', 'loop');
+    throw new CoachError('C’est trop d’un coup pour moi. Redis-moi ça en deux fois ?', 'loop');
   } catch (e) {
     history.length = mark; // on retire le tour raté pour ne pas casser l'historique
     throw e;

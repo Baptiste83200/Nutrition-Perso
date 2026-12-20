@@ -2,7 +2,7 @@
 import { getState, subscribe, today } from './store.js';
 import { targetsFor, sumLog, n0 } from './calc.js';
 import { esc, IC, openSheet, closeSheet, sheetEl, toast, $ } from './ui.js';
-import { ask, getCfg, setCfg, resetConversation, transcribe, testKey, CoachError } from './agent.js';
+import { ask, getCfg, setCfg, resetConversation, transcribe, testKey, CoachError, dbg, getLog } from './agent.js';
 import {
   hasRecognition, hasSynthesis, hasRecorder, listenNative, listenRecorded, stopListening, finishListening, speak, stopSpeaking, primeAudio,
 } from './voice.js';
@@ -134,6 +134,7 @@ async function listenOnce(my) {
   if (hasRecognition && cfg.stt !== 'record') {
     try { return (await listenNative({ onInterim: interim })).text; } catch (e) {
       if (e.code === 'aborted') throw e;
+      dbg(`écoute Safari : ${e.code}`);
       // La reconnaissance de Safari ne répond pas ici : on passe durablement sur l'enregistrement.
       setCfg({ stt: 'record' }); toast('Passage en mode enregistrement');
       if (!hasRecorder) throw { code: 'denied' };
@@ -172,10 +173,14 @@ async function loop(my) {
 
 async function exchange(text, my, speakIt) {
   addBubble('user', text);
-  setMode('thinking');
+  setMode('thinking'); say('Je réfléchis… (ça peut prendre quelques secondes)');
+  dbg(`entendu : ${text.slice(0, 200)}`);
   let reply;
   try {
-    reply = await ask(text, { onTool: () => { if (my === run) say('Je note ça…'); } });
+    reply = await ask(text, { onTool: (name, args) => {
+      if (my !== run) return;
+      say(name === 'search_food' || name === 'search_packaged_product' ? `Je cherche « ${args.query || ''} »…` : name.startsWith('log') ? 'J’enregistre…' : 'Je regarde ta journée…');
+    } });
   } catch (e) {
     if (my !== run) return false;
     const msg = e instanceof CoachError ? e.message : 'Petit souci de connexion. Réessaie.';
@@ -187,6 +192,7 @@ async function exchange(text, my, speakIt) {
   addBubble('assistant', reply.text || 'C’est noté.', reply.notes);
   if (speakIt && getCfg().speak && hasSynthesis && reply.text) {
     setMode('speaking');
+    dbg('lecture à voix haute');
     await speak(reply.text);
   }
   return true;
@@ -213,6 +219,8 @@ function settingsSheet() {
 <label class="navrow" style="gap:12px"><span class="lb">Le coach répond à voix haute</span><input id="cs-speak" type="checkbox" ${cfg.speak ? 'checked' : ''} style="width:22px;height:22px"></label>
 <label class="navrow" style="gap:12px"><span class="lb">Forcer l’écoute par enregistrement<br><small class="mut">À activer si le micro ne répond pas</small></span><input id="cs-rec" type="checkbox" ${cfg.stt === 'record' ? 'checked' : ''} style="width:22px;height:22px"></label>
 <button class="btn" id="cs-save">Enregistrer et tester</button>
+<button class="btn ghost sm" id="cs-voice">Tester la voix du coach</button>
+<button class="btn ghost sm" id="cs-log">Voir le journal technique</button>
 <button class="btn ghost sm" id="cs-reset">Nouvelle conversation</button>
 <p class="small mut">Clé gratuite : aistudio.google.com/apikey. Elle reste sur cet appareil, et n’est pas incluse dans les sauvegardes. Écoute actuelle : ${hasRecognition && cfg.stt !== 'record' ? 'reconnaissance vocale de Safari' : 'enregistrement transcrit par Gemini'}.</p>`);
   const sh = sheetEl();
@@ -222,6 +230,10 @@ function settingsSheet() {
     if (!key) { setCfg({ key: '', model }); closeSheet(); return; }
     btn.disabled = true; btn.textContent = 'Test en cours…';
     try { await testKey(key, model); setCfg({ key, model }); toast('Clé valide ✓'); closeSheet(); const box = $('#ch-msgs'); if (box && !box.querySelector('.msg')) box.innerHTML = emptyHtml(); } catch (e) { toast(e.message || 'Échec du test'); btn.disabled = false; btn.textContent = 'Enregistrer et tester'; }
+  });
+  $('#cs-voice', sh).addEventListener('click', () => { primeAudio(); speak('Bonjour, je suis ton coach. Tu m’entends bien ?'); });
+  $('#cs-log', sh).addEventListener('click', () => {
+    openSheet(`<h3>Journal technique</h3><p class="small mut">Fais une capture d’écran de cette page si le coach ne répond pas.</p><pre style="white-space:pre-wrap;font-size:12px;line-height:1.4;margin:0;max-height:55vh;overflow:auto">${esc(getLog().join('\n') || 'Vide pour le moment.')}</pre>`);
   });
   $('#cs-reset', sh).addEventListener('click', () => {
     resetConversation(); stopConversation(); const box = $('#ch-msgs'); if (box) box.innerHTML = emptyHtml(); bindSetup(root); closeSheet(); toast('Nouvelle conversation');

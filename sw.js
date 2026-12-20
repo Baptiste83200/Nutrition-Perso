@@ -1,5 +1,5 @@
 // Mode hors ligne : tout ce qui est local est mis en cache, mis à jour en arrière-plan.
-const CACHE = 'nutrition-perso-v5';
+const CACHE = 'nutrition-perso-v6';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/main.js', 'js/views.js', 'js/calc.js', 'js/foods.js', 'js/recipes.js', 'js/store.js', 'js/ui.js', 'js/scan.js', 'js/agent.js', 'js/voice.js', 'js/coach.js',
