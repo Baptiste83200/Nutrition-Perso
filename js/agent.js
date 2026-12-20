@@ -49,6 +49,9 @@ function dayReport(date) {
     objectif: { kcal: tg.kcal, proteines_g: tg.p, glucides_g: tg.g, lipides_g: tg.l, fibres_g: tg.f },
     consomme: macroOut(tot),
     reste: { kcal: Math.round(tg.kcal - tot.kcal), proteines_g: Math.round(tg.p - tot.p), glucides_g: Math.round(tg.g - tot.g), lipides_g: Math.round(tg.l - tot.l), fibres_g: Math.round(tg.f - tot.f) },
+    bilan_sante: getState().checkins[date] || null,
+    poids_kg: getState().weights[date] ?? null,
+    seances: (getState().workouts[date] || []).map((w) => ({ workout_id: w.id, nom: w.label, minutes: w.min })),
     repas_saisis: ents.map((e) => ({ entry_id: e.id, repas: SLOT_NAMES[e.slot] || 'Autre', nom: e.name, ...macroOut(e) })),
   };
 }
@@ -101,6 +104,13 @@ export const TOOLS = [
 ];
 
 TOOLS.push(...[
+  { name: 'remove_data', description: 'Retire une donnée saisie : un champ du bilan (pas, sommeil, énergie, FC repos, VFC…), tout le bilan d’un jour, une pesée, toutes les séances d’un jour ou tous les repas d’un jour. À utiliser pour une correction ou un test à effacer.',
+    parameters: { type: 'OBJECT', properties: {
+      what: { type: 'STRING', enum: ['steps', 'sleep', 'sleep_quality', 'energy', 'soreness', 'stress', 'resting_hr', 'hrv', 'checkin_all', 'weight', 'workouts_day', 'meals_day'] },
+      date: { type: 'STRING', description: 'AAAA-MM-JJ, omettre pour aujourd’hui' },
+    }, required: ['what'] } },
+  { name: 'delete_note', description: 'Supprime de la mémoire les notes qui contiennent ce texte.', parameters: { type: 'OBJECT', properties: { match: { type: 'STRING' } }, required: ['match'] } },
+  { name: 'delete_goal', description: 'Supprime les objectifs dont le texte contient ce mot.', parameters: { type: 'OBJECT', properties: { match: { type: 'STRING' } }, required: ['match'] } },
   { name: 'log_checkin', description: 'Enregistre le bilan du matin / l’état de forme : sommeil, énergie, courbatures, stress, et si connus la fréquence cardiaque au repos et la VFC. Ne renseigne que ce que l’utilisateur a dit.',
     parameters: { type: 'OBJECT', properties: {
       sleep_hours: { type: 'NUMBER' }, sleep_quality: { type: 'NUMBER', description: '1 (mauvais) à 5 (excellent)' }, energy: { type: 'NUMBER', description: '1 (épuisé) à 5 (en pleine forme)' },
@@ -256,6 +266,30 @@ export const HANDLERS = {
     });
     return { result: { modifie: changes, objectif_du_jour: dayReport(today()).objectif }, note: changes.length ? `Réglages : ${changes.join(', ')}` : null };
   },
+  async remove_data({ what, date }) {
+    const d = okDate(date); const KEYS = { steps: 'steps', sleep: 'sleepH', sleep_quality: 'sleepQ', energy: 'energy', soreness: 'soreness', stress: 'stress', resting_hr: 'rhr', hrv: 'hrv' };
+    const LAB = { steps: 'pas', sleep: 'sommeil', sleep_quality: 'qualité du sommeil', energy: 'énergie', soreness: 'courbatures', stress: 'stress', resting_hr: 'FC repos', hrv: 'VFC', checkin_all: 'bilan du jour', weight: 'pesée', workouts_day: 'séances du jour', meals_day: 'repas du jour' };
+    let found = false;
+    update((s) => {
+      if (KEYS[what]) { const c = s.checkins[d]; if (c && c[KEYS[what]] !== undefined) { delete c[KEYS[what]]; found = true; if (!Object.keys(c).length) delete s.checkins[d]; } }
+      else if (what === 'checkin_all') { if (s.checkins[d]) { delete s.checkins[d]; found = true; } }
+      else if (what === 'weight') { if (s.weights[d] != null) { delete s.weights[d]; found = true; } }
+      else if (what === 'workouts_day') { if ((s.workouts[d] || []).length) { delete s.workouts[d]; found = true; } }
+      else if (what === 'meals_day') { if ((s.log[d] || []).length) { delete s.log[d]; found = true; } }
+    });
+    if (!LAB[what]) return { result: { erreur: 'Donnée inconnue.' } };
+    return found ? { result: { ok: true, supprime: LAB[what], date: d, bilan_du_jour: dayReport(d) }, note: `Retiré : ${LAB[what]} (${d === today() ? 'aujourd’hui' : d})` } : { result: { rien_a_supprimer: true, date: d, bilan_du_jour: dayReport(d) } };
+  },
+  async delete_note({ match }) {
+    const m = norm(match || ''); if (!m) return { result: { erreur: 'Texte vide.' } }; let n = 0;
+    update((s) => { const before = s.notes.length; s.notes = s.notes.filter((x) => !norm(x.text).includes(m)); n = before - s.notes.length; });
+    return n ? { result: { supprimees: n }, note: `${n} note${n > 1 ? 's' : ''} supprimée${n > 1 ? 's' : ''}` } : { result: { rien_trouve: true } };
+  },
+  async delete_goal({ match }) {
+    const m = norm(match || ''); if (!m) return { result: { erreur: 'Texte vide.' } }; let n = 0;
+    update((s) => { const before = s.goals.length; s.goals = s.goals.filter((x) => !norm(x.text).includes(m)); n = before - s.goals.length; });
+    return n ? { result: { supprimes: n }, note: `${n} objectif${n > 1 ? 's' : ''} supprimé${n > 1 ? 's' : ''}` } : { result: { rien_trouve: true } };
+  },
   async get_day({ date }) { return { result: dayReport(okDate(date)) }; },
   async get_history({ days }) {
     const s = getState(); const n = Math.min(30, Math.max(1, Math.round(days) || 7)); const out = [];
@@ -326,6 +360,12 @@ BILAN DU MATIN ET SÉANCES
 - Si le bilan du matin n’est pas fait et que c’est la matinée, propose-le en une question courte (« Comment as-tu dormi et comment te sens-tu ? »).
 - Une séance faite : log_workout avec le type, la durée et l’effort ressenti de 1 à 10. S’il manque la durée ou l’effort, demande-les.
 - Pour parler de charge, de fraîcheur ou de volume : get_training.
+
+SUPPRESSIONS ET CORRECTIONS
+- Si l’utilisateur dit que c’était un test, qu’il s’est trompé, ou demande de retirer ou corriger quelque chose : fais-le tout de suite avec l’outil adapté, sans le faire répéter. Pas, sommeil, énergie, FC repos, VFC : remove_data. Pesée : remove_data (weight). Repas : delete_entry (get_day d’abord pour l’id). Séance : delete_workout. Note de mémoire : delete_note. Objectif : delete_goal.
+- Pour corriger une valeur (« en fait 7 000 pas »), réenregistre-la avec l’outil d’ajout, elle remplace l’ancienne.
+- Pour supprimer en masse (tous les repas d’un jour, toutes les séances), demande d’abord une confirmation d’une phrase.
+- Après une suppression, confirme en une phrase ce qui a été retiré, sans commentaire inutile.
 
 MÉMOIRE ET ENTRETIEN D’OBJECTIFS
 - Dès que l’utilisateur te dit quelque chose de durable (objectif, blessure, contrainte, préférence, règle qu’il se fixe), mémorise-le avec save_note, en une phrase courte, sans lui demander.

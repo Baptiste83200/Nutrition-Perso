@@ -67,7 +67,7 @@ function open() {
   if (root) return;
   root = document.createElement('div');
   root.className = 'coach'; root.id = 'coach'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Coach');
-  root.innerHTML = `<div class="ch-top"><button class="ibtn" id="ch-close" aria-label="Fermer le coach">${IC.down(20)}</button><div class="t"><div class="sub">Coach nutrition</div><h1>Parle-moi</h1></div><button class="ibtn" id="ch-set" aria-label="Réglages du coach">${IC.gear(20)}</button></div>
+  root.innerHTML = `<div class="ch-top"><button class="ibtn" id="ch-close" aria-label="Fermer le coach">${IC.down(20)}</button><div class="t"><div class="sub">Coach nutrition</div><h1>Parle-moi</h1></div><button class="ibtn" id="ch-spk" aria-label="Voix du coach">${getCfg().speak ? IC.vol(20) : IC.mute(20)}</button><button class="ibtn" id="ch-set" aria-label="Réglages du coach">${IC.gear(20)}</button></div>
 <div class="ch-sum" id="ch-sum">${summaryHtml()}</div>
 <div class="ch-msgs" id="ch-msgs" aria-live="polite">${emptyHtml()}</div>
 <div class="ch-quick" id="ch-quick">${['Bilan du matin', 'Bilan du jour', 'Ma séance du jour', 'Que manger pour finir la journée ?', 'Entretien d’objectifs', 'Bilan de la semaine'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
@@ -85,6 +85,11 @@ function open() {
 
   $('#ch-close', root).addEventListener('click', close);
   $('#ch-set', root).addEventListener('click', settingsSheet);
+  $('#ch-spk', root).addEventListener('click', () => {
+    const on = !getCfg().speak; setCfg({ speak: on }); $('#ch-spk').innerHTML = on ? IC.vol(20) : IC.mute(20);
+    if (!on) stopSpeaking();
+    toast(on ? (hasSynthesis ? 'Le coach te répond à voix haute' : 'Voix indisponible ici : réponses écrites') : 'Réponses écrites seulement');
+  });
   $('#ch-mic', root).addEventListener('click', toggleConversation);
   $('#ch-stop', root).addEventListener('click', stopConversation);
   $('#ch-quick', root).addEventListener('click', (e) => { const q = e.target.closest('[data-q]')?.dataset.q; if (q) sendText(q); });
@@ -190,7 +195,7 @@ async function exchange(text, my, speakIt) {
   }
   if (my !== run) return false;
   addBubble('assistant', reply.text || 'C’est noté.', reply.notes);
-  if (speakIt && getCfg().speak && hasSynthesis && reply.text) {
+  if (getCfg().speak && hasSynthesis && reply.text) {
     setMode('speaking');
     dbg('lecture à voix haute');
     await speak(reply.text);
@@ -199,6 +204,7 @@ async function exchange(text, my, speakIt) {
 }
 
 function sendText(text) {
+  primeAudio();
   const wasConv = conv;
   stopListening(); stopSpeaking();
   const my = ++run;

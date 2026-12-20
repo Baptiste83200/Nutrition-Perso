@@ -24,7 +24,7 @@ function paint({ keepScroll }) {
   const y = keepScroll ? window.scrollY : 0;
   app.innerHTML = r.html + (r.tab ? tabbar(r.tab) : '');
   window.scrollTo(0, y);
-  document.title = 'Nutrition Perso';
+  document.title = 'Coach';
   r.after?.();
 }
 const rerender = () => { applyTheme(); paint({ keepScroll: true }); };

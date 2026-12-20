@@ -1,4 +1,4 @@
-# Nutrition Perso
+# Coach
 
 Application personnelle pour sportif, installable sur l'écran d'accueil de l'iPhone (PWA, sans App Store).
 

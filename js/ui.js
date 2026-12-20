@@ -30,6 +30,8 @@ export const IC = {
   pulse: (s) => svg('<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>', s),
   run: (s) => svg('<circle cx="14" cy="4.5" r="1.8"/><path d="M8 21l3-5-3-3 2-4 4 2 2 3M7 11l3-4M12.5 16l3 5"/>', s),
   graph: (s) => svg('<circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="2.2"/><path d="M7.6 8.2l3 7M16.6 7.6l-3.4 7.6M8 7h8"/>', s),
+  vol: (s) => svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>', s),
+  mute: (s) => svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>', s),
   trash: (s) => svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', s),
 };
 

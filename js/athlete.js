@@ -212,7 +212,7 @@ function checkinSheet() {
 <div class="field" style="flex:1"><label for="ck-hrv">VFC (ms)</label><input id="ck-hrv" class="input" type="number" inputmode="numeric" min="5" max="300" value="${c.hrv ?? ''}" placeholder="facultatif"></div></div>
 <div class="field"><label for="ck-steps">Pas (hier ou aujourd’hui)</label><input id="ck-steps" class="input" type="number" inputmode="numeric" min="0" max="80000" value="${c.steps ?? ''}" placeholder="facultatif"></div>
 ${rate('sleepQ', 'Qualité du sommeil', 'mauvaise', 'excellente', c.sleepQ)}${rate('energy', 'Énergie', 'épuisé', 'en forme', c.energy)}${rate('soreness', 'Courbatures', 'aucune', 'très fortes', c.soreness)}${rate('stress', 'Stress', 'calme', 'très stressé', c.stress)}
-<button class="btn" data-act="savecheckin">Enregistrer</button>`);
+<button class="btn" data-act="savecheckin">Enregistrer</button>${c && Object.keys(c).length ? '<button class="btn danger sm" data-act="delcheckin">Supprimer le bilan d’aujourd’hui</button>' : ''}`);
 }
 function workoutSheet() {
   draft.workout = { type: 'course', rpe: 6 };
@@ -284,6 +284,7 @@ export const athleteActions = {
     if (!Object.keys(c).filter((k) => k !== 'note').length) { toast('Renseigne au moins une valeur'); return; }
     update((s) => { s.checkins[today()] = c; }); closeSheet(); toast('Bilan enregistré');
   },
+  delcheckin: () => { update((s) => { delete s.checkins[today()]; }); closeSheet(); toast('Bilan supprimé'); },
   addworkout: () => workoutSheet(),
   wtype: (el) => { draft.workout.type = el.dataset.v; $('#wk-types', sheetEl()).querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', b === el)); },
   saveworkout: () => {
