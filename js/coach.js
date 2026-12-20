@@ -4,20 +4,19 @@ import { targetsFor, sumLog, n0 } from './calc.js';
 import { esc, IC, openSheet, closeSheet, sheetEl, toast, $ } from './ui.js';
 import { ask, getCfg, setCfg, resetConversation, transcribe, testKey, CoachError } from './agent.js';
 import {
-  hasRecognition, hasSynthesis, hasRecorder, listenNative, listenRecorded, stopListening, speak, stopSpeaking, unlockSpeech,
+  hasRecognition, hasSynthesis, hasRecorder, listenNative, listenRecorded, stopListening, finishListening, speak, stopSpeaking, primeAudio,
 } from './voice.js';
 
 let root = null;          // élément plein écran du coach
 let mode = 'idle';        // idle | listening | thinking | speaking
 let conv = false;         // mode conversation (écoute en boucle)
 let run = 0;              // jeton : change quand on arrête, pour ignorer les réponses tardives
-let sttMode = hasRecognition ? 'native' : 'record';
 let unsub = null;
 let fit = null;
 
 const STATUS = {
   idle: 'Appuie sur le micro pour parler',
-  listening: 'Je t’écoute…',
+  listening: 'Je t’écoute… touche le micro quand tu as fini',
   thinking: 'Je réfléchis…',
   speaking: 'Je te réponds…',
 };
@@ -58,9 +57,9 @@ function emptyHtml() {
 function setMode(m) {
   mode = m;
   const btn = $('#ch-mic'); const st = $('#ch-status');
-  if (btn) { btn.dataset.mode = m; btn.setAttribute('aria-label', conv ? 'Arrêter la conversation' : 'Parler au coach'); btn.innerHTML = conv ? IC.stop(30) : IC.mic(30); }
-  if (st && m !== 'listening') st.textContent = conv || m !== 'idle' ? STATUS[m] : STATUS.idle;
-  if (st && m === 'listening') st.textContent = STATUS.listening;
+  if (btn) { btn.dataset.mode = m; btn.style.transform = ''; btn.setAttribute('aria-label', m === 'listening' ? 'J’ai fini de parler' : conv ? 'Arrêter la conversation' : 'Parler au coach'); btn.innerHTML = m === 'listening' ? IC.send(30) : conv ? IC.stop(30) : IC.mic(30); }
+  if (st) st.textContent = STATUS[m];
+  const stop = $('#ch-stop'); if (stop) stop.hidden = !conv;
 }
 function say(msg) { const st = $('#ch-status'); if (st) st.textContent = msg; }
 
@@ -72,7 +71,7 @@ function open() {
 <div class="ch-sum" id="ch-sum">${summaryHtml()}</div>
 <div class="ch-msgs" id="ch-msgs" aria-live="polite">${emptyHtml()}</div>
 <div class="ch-quick" id="ch-quick">${['Bilan du jour', 'Que manger pour finir la journée ?', 'Bilan de la semaine'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-<div class="ch-status" id="ch-status" role="status">${STATUS.idle}</div>
+<div class="ch-status" id="ch-status" role="status">${STATUS.idle}</div><button class="linkbtn" id="ch-stop" hidden style="align-self:center">Arrêter la conversation</button>
 <div class="ch-bottom"><form id="ch-form" autocomplete="off"><input id="ch-text" class="input" placeholder="Ou écris ici…" aria-label="Message au coach" enterkeyhint="send"><button class="ibtn send" aria-label="Envoyer" type="submit">${IC.send(20)}</button></form>
 <button class="orb" id="ch-mic" data-mode="idle" aria-label="Parler au coach">${IC.mic(30)}</button></div>`;
   document.body.appendChild(root);
@@ -87,6 +86,7 @@ function open() {
   $('#ch-close', root).addEventListener('click', close);
   $('#ch-set', root).addEventListener('click', settingsSheet);
   $('#ch-mic', root).addEventListener('click', toggleConversation);
+  $('#ch-stop', root).addEventListener('click', stopConversation);
   $('#ch-quick', root).addEventListener('click', (e) => { const q = e.target.closest('[data-q]')?.dataset.q; if (q) sendText(q); });
   $('#ch-form', root).addEventListener('submit', (e) => { e.preventDefault(); const i = $('#ch-text'); const t = i.value.trim(); if (t) { i.value = ''; sendText(t); } });
   bindSetup(root);
@@ -116,10 +116,10 @@ function bindSetup(scope) {
 
 // ---------- Conversation ----------
 function toggleConversation() {
-  if (conv) { stopConversation(); return; }
+  if (conv) { if (mode === 'listening') finishListening(); else stopConversation(); return; }
   if (mode === 'thinking') return;
   if (!getCfg().key) { toast('Ajoute d’abord ta clé Gemini'); return; }
-  unlockSpeech();
+  primeAudio();
   conv = true; run++; loop(run);
 }
 function stopConversation() {
@@ -130,14 +130,19 @@ function stopConversation() {
 
 async function listenOnce(my) {
   const interim = (t) => { if (my === run) say(`« ${t} »`); };
-  if (sttMode === 'native') {
+  const cfg = getCfg();
+  if (hasRecognition && cfg.stt !== 'record') {
     try { return (await listenNative({ onInterim: interim })).text; } catch (e) {
       if (e.code === 'aborted') throw e;
-      sttMode = 'record'; // la reconnaissance de Safari ne marche pas ici : on bascule sur l'enregistrement
+      // La reconnaissance de Safari ne répond pas ici : on passe durablement sur l'enregistrement.
+      setCfg({ stt: 'record' }); toast('Passage en mode enregistrement');
       if (!hasRecorder) throw { code: 'denied' };
     }
   }
-  const r = await listenRecorded({});
+  if (my === run) say('Je t’écoute… (enregistrement) touche le micro quand tu as fini');
+  const btn = $('#ch-mic');
+  const r = await listenRecorded({ onLevel: (v) => { if (btn && mode === 'listening') btn.style.transform = `scale(${1 + Math.min(0.35, v * 4)})`; } });
+  if (btn) btn.style.transform = '';
   if (my !== run || !r.wav) return '';
   setMode('thinking'); say('Je transcris…');
   return transcribe(r.wav);
@@ -151,7 +156,7 @@ async function loop(my) {
     try { text = await listenOnce(my); } catch (e) {
       if (my !== run) return;
       conv = false; setMode('idle');
-      say(e.code === 'denied' ? 'Micro refusé : autorise-le dans Réglages > Safari, ou écris ton message.' : e instanceof CoachError ? e.message : 'Je n’arrive pas à t’écouter. Écris ton message.');
+      say(e.code === 'denied' ? 'Micro refusé : autorise-le dans Réglages > Safari, ou écris ton message.' : e.code === 'audio-dead' ? 'Le micro ne capte aucun son. Ferme et rouvre l’app, ou écris ton message.' : e instanceof CoachError ? e.message : 'Je n’arrive pas à t’écouter. Écris ton message.');
       return;
     }
     if (my !== run || !conv) return;
@@ -195,7 +200,7 @@ function sendText(text) {
   (async () => {
     if (!getCfg().key) { toast('Ajoute d’abord ta clé Gemini'); return; }
     const ok = await exchange(text, my, wasConv);
-    if (my === run && ok) { setMode('idle'); if (wasConv) { conv = true; run++; loop(run); } }
+    if (my === run && ok) { setMode('idle'); if (wasConv) { primeAudio(); conv = true; run++; loop(run); } }
   })();
 }
 
@@ -206,13 +211,14 @@ function settingsSheet() {
 <div class="field"><label for="cs-key">Clé API Gemini (gratuite)</label><input id="cs-key" class="input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(cfg.key)}" placeholder="Colle ta clé"></div>
 <div class="field"><label for="cs-model">Modèle</label><input id="cs-model" class="input" autocapitalize="off" spellcheck="false" value="${esc(cfg.model)}"></div>
 <label class="navrow" style="gap:12px"><span class="lb">Le coach répond à voix haute</span><input id="cs-speak" type="checkbox" ${cfg.speak ? 'checked' : ''} style="width:22px;height:22px"></label>
+<label class="navrow" style="gap:12px"><span class="lb">Forcer l’écoute par enregistrement<br><small class="mut">À activer si le micro ne répond pas</small></span><input id="cs-rec" type="checkbox" ${cfg.stt === 'record' ? 'checked' : ''} style="width:22px;height:22px"></label>
 <button class="btn" id="cs-save">Enregistrer et tester</button>
 <button class="btn ghost sm" id="cs-reset">Nouvelle conversation</button>
-<p class="small mut">Clé gratuite : aistudio.google.com/apikey. Elle reste sur cet appareil, et n’est pas incluse dans les sauvegardes. ${hasRecognition ? 'Écoute : reconnaissance vocale de Safari.' : 'Écoute : enregistrement transcrit par Gemini.'}</p>`);
+<p class="small mut">Clé gratuite : aistudio.google.com/apikey. Elle reste sur cet appareil, et n’est pas incluse dans les sauvegardes. Écoute actuelle : ${hasRecognition && cfg.stt !== 'record' ? 'reconnaissance vocale de Safari' : 'enregistrement transcrit par Gemini'}.</p>`);
   const sh = sheetEl();
   $('#cs-save', sh).addEventListener('click', async (ev) => {
     const btn = ev.currentTarget; const key = $('#cs-key', sh).value.trim(); const model = $('#cs-model', sh).value.trim() || 'gemini-flash-latest';
-    setCfg({ speak: $('#cs-speak', sh).checked });
+    setCfg({ speak: $('#cs-speak', sh).checked, stt: $('#cs-rec', sh).checked ? 'record' : 'auto' });
     if (!key) { setCfg({ key: '', model }); closeSheet(); return; }
     btn.disabled = true; btn.textContent = 'Test en cours…';
     try { await testKey(key, model); setCfg({ key, model }); toast('Clé valide ✓'); closeSheet(); const box = $('#ch-msgs'); if (box && !box.querySelector('.msg')) box.innerHTML = emptyHtml(); } catch (e) { toast(e.message || 'Échec du test'); btn.disabled = false; btn.textContent = 'Enregistrer et tester'; }

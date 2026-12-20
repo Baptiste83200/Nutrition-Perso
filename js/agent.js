@@ -7,7 +7,7 @@ import {
 
 // ---------- Réglages (hors sauvegarde de l'app : la clé ne sort jamais de l'appareil) ----------
 const CFG_KEY = 'nutriperso:coach';
-const CFG_DEFAULT = { key: '', model: 'gemini-flash-latest', speak: true };
+const CFG_DEFAULT = { key: '', model: 'gemini-flash-latest', speak: true, stt: 'auto' };
 export function getCfg() {
   try { return { ...CFG_DEFAULT, ...(JSON.parse(localStorage.getItem(CFG_KEY)) || {}) }; } catch (e) { return { ...CFG_DEFAULT }; }
 }
