@@ -466,6 +466,8 @@ ${stepRow('Protéines', `${n1(s.profile.protKg)} g/kg`, 'protkg')}<div class="hr
 <p class="small mut">Tout est enregistré sur cet appareil. Fais une sauvegarde de temps en temps, surtout avant de changer de téléphone.</p>
 ${hasStorage() ? '' : '<p class="small bb" style="color:var(--danger)">Le stockage de ce navigateur est bloqué : tes données ne seront pas conservées.</p>'}
 <button class="btn ghost sm" data-act="export">Exporter une sauvegarde</button>
+<button class="btn ghost sm" data-act="copybk">Copier la sauvegarde (presse-papiers)</button>
+<button class="btn ghost sm" data-act="pastebk">Coller une sauvegarde</button>
 <label class="btn ghost sm" style="cursor:pointer">Importer une sauvegarde<input type="file" accept="application/json,.json" data-change="import" style="display:none"></label>
 <button class="btn danger sm" data-act="reset">Tout effacer</button></section>
 <p class="small mut" style="text-align:center">Coach · version ${VERSION} · valeurs indicatives</p>
@@ -697,6 +699,13 @@ export const actions = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
     toast('Sauvegarde exportée');
   },
+  copybk: async () => {
+    const json = JSON.stringify(S());
+    try { await navigator.clipboard.writeText(json); toast('Sauvegarde copiée. Colle-la dans Notes pour la garder.'); }
+    catch (e) { openSheet(`<h3>Sauvegarde</h3><p class="small mut">Sélectionne tout le texte, copie-le, puis colle-le dans Notes.</p><textarea class="input" id="bktxt" rows="8" readonly style="font-size:12px">${esc(json)}</textarea>`); setTimeout(() => document.getElementById('bktxt')?.select(), 50); }
+  },
+  pastebk: () => openSheet(`<h3>Coller une sauvegarde</h3><p class="small mut">Colle ici le texte de ta sauvegarde (copié depuis Notes), puis appuie sur Restaurer.</p><textarea class="input" id="bkin" rows="8" placeholder="Colle ici" style="font-size:12px"></textarea><button class="btn" data-act="runpaste">Restaurer</button>`),
+  runpaste: () => { try { const d = JSON.parse(val('#bkin')); if (!d || !d.profile) throw new Error('bad'); closeSheet(); replaceState(d); toast('Sauvegarde restaurée'); } catch (e) { toast('Texte non reconnu'); } },
   reset: () => openSheet(`<h3>Tout effacer ?</h3><p class="mut">Ton profil, ton journal, tes pesées et tes aliments scannés seront supprimés de cet appareil. Pense à exporter une sauvegarde avant.</p><button class="btn danger" data-act="reset2">Oui, tout effacer</button><button class="btn ghost" data-act="closesheet">Annuler</button>`),
   reset2: () => { closeSheet(); resetAll(); U.metab = null; go('#metab'); },
   // Métabolisme
