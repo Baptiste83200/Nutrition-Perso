@@ -8,7 +8,7 @@ import { WORKOUT_TYPES, readiness, readinessLabel, formState, weeklyHours, recen
 
 // ---------- Réglages (hors sauvegarde de l'app : la clé ne sort jamais de l'appareil) ----------
 const CFG_KEY = 'nutriperso:coach';
-const CFG_DEFAULT = { key: '', model: 'gemini-flash-latest', speak: true, stt: 'auto', cloudVoice: true, voiceName: 'Kore', ttsModel: 'gemini-2.5-flash-preview-tts' };
+const CFG_DEFAULT = { key: '', model: 'gemini-2.5-flash', speak: true, stt: 'auto', cloudVoice: true, voiceName: 'Kore', ttsModel: 'gemini-2.5-flash-preview-tts' };
 export function getCfg() {
   try { return { ...CFG_DEFAULT, ...(JSON.parse(localStorage.getItem(CFG_KEY)) || {}) }; } catch (e) { return { ...CFG_DEFAULT }; }
 }
@@ -384,7 +384,7 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 export class CoachError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 
 let thinkingOk = true; // passe à false si le modèle refuse de désactiver la réflexion
-async function gemini(body, cfg, attempt = 0) {
+async function geminiOne(body, cfg, attempt = 0) {
   if (!cfg.key) throw new CoachError('Colle d’abord ta clé Gemini dans les réglages du coach.', 'nokey');
   const payload = thinkingOk ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingBudget: 0 } } } : body;
   const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 60000); const t0 = Date.now();
@@ -400,10 +400,10 @@ async function gemini(body, cfg, attempt = 0) {
   dbg(`gemini → ${res.status} en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   if (res.status === 400 && thinkingOk) {
     let d = ''; try { d = (await res.clone().json())?.error?.message || ''; } catch (e) { /* ignore */ }
-    if (/thinking/i.test(d)) { thinkingOk = false; dbg('réflexion non désactivable, nouvel essai'); return gemini(body, cfg, attempt); }
+    if (/thinking/i.test(d)) { thinkingOk = false; dbg('réflexion non désactivable, nouvel essai'); return geminiOne(body, cfg, attempt); }
   }
-  if ((res.status === 503 || res.status === 500) && attempt < 2) { await new Promise((r) => setTimeout(r, 1200 * (attempt + 1))); return gemini(body, cfg, attempt + 1); }
-  if (res.status === 429 && attempt < 1) { await new Promise((r) => setTimeout(r, 4000)); return gemini(body, cfg, attempt + 1); }
+  if ((res.status === 503 || res.status === 500) && attempt < 2) { await new Promise((r) => setTimeout(r, 1200 * (attempt + 1))); return geminiOne(body, cfg, attempt + 1); }
+  if (res.status === 429 && attempt < 1) { await new Promise((r) => setTimeout(r, 2500)); return geminiOne(body, cfg, attempt + 1); }
   if (!res.ok) {
     let detail = ''; try { detail = (await res.json())?.error?.message || ''; } catch (e) { /* ignore */ }
     dbg(`erreur ${res.status} : ${detail}`);
@@ -414,6 +414,21 @@ async function gemini(body, cfg, attempt = 0) {
     throw new CoachError(`Erreur du service (${res.status}). ${detail.slice(0, 120)}`, 'http');
   }
   return res.json();
+}
+
+// Chaîne de secours : si un modèle refuse ou n'existe plus, on essaie le suivant (stable d'abord).
+const MODEL_CHAIN = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+async function gemini(body, cfg) {
+  const first = !cfg.model || cfg.model === 'gemini-flash-latest' ? MODEL_CHAIN[0] : cfg.model;
+  const chain = [first, ...MODEL_CHAIN.filter((m) => m !== first)];
+  let err;
+  for (const m of chain) {
+    try { return await geminiOne(body, { ...cfg, model: m }); } catch (e) {
+      err = e; if (!['model', 'http', 'quota'].includes(e.code)) throw e;
+      dbg(`modèle ${m} indisponible (${e.code}), je passe au suivant`);
+    }
+  }
+  throw err;
 }
 
 // Le service refuse un outil dont l'objet de paramètres est vide : on retire alors `parameters`.
@@ -443,12 +458,20 @@ export async function ask(userText, { onTool } = {}) {
   try {
     dbg(`message : ${userText.slice(0, 120)}`);
     for (let round = 0; round < 10; round++) {
-      const data = await gemini({
+      const req = {
         systemInstruction: { parts: [{ text: systemPrompt() }] },
         contents: trimmed(),
         tools: [{ functionDeclarations: cleanTools() }],
         generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
-      }, cfg);
+      };
+      let data;
+      try { data = await gemini(req, cfg); } catch (e) {
+        if (e.code !== 'http') throw e;
+        // Dernier recours : répondre au moins en texte, sans les outils.
+        dbg('repli sans outils');
+        const { tools, ...bare } = req; data = await gemini(bare, cfg);
+        notes.push('Mode texte seulement : saisie automatique indisponible');
+      }
       const cand = data.candidates?.[0];
       const content = cand?.content;
       const parts = content?.parts || [];
