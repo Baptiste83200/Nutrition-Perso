@@ -8,6 +8,7 @@ Application personnelle pour sportif, installable sur l'écran d'accueil de l'iP
 - Repas suggérés en 3 ou 4 repas par jour, portions ajustées aux objectifs, bibliothèque de recettes
 - Journal du jour, ajout rapide de calories, liste de courses en poids crus, suivi du poids
 - Scan de code-barres (Open Food Facts), les produits scannés sont enregistrés dans la base locale
+- **Coach vocal (bêta)** : bouton micro flottant. Tu parles, l'agent (Gemini, offre gratuite) pose les questions qui manquent (cru ou cuit, quantité…), enregistre dans le journal, répond à voix haute et fait les bilans. Clé API gratuite à coller une fois (aistudio.google.com/apikey), stockée uniquement sur l'appareil
 - Thème clair, sombre ou automatique, fonctionne hors ligne
 - Données stockées uniquement sur l'appareil, avec export / import de sauvegarde
 

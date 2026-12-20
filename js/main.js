@@ -2,6 +2,7 @@
 import { load, getState, subscribe } from './store.js';
 import { render, actions, inputs, changes, setRerender } from './views.js';
 import { tabbar, $ } from './ui.js';
+import { initCoach } from './coach.js';
 
 load();
 const app = document.getElementById('app');
@@ -45,6 +46,7 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', a
 
 applyTheme();
 paint({ keepScroll: false });
+initCoach();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

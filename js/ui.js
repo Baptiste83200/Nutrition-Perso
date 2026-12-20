@@ -24,6 +24,9 @@ export const IC = {
   scan: (s) => svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M11 9v6M15 9v6"/>', s),
   search: (s) => svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>', s),
   swap: (s) => svg('<path d="M4 8h13l-3-3M20 16H7l3 3"/>', s),
+  mic: (s) => svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', s),
+  send: (s) => svg('<path d="M4 12l16-8-6 16-3-7z"/>', s),
+  stop: (s) => svg('<rect x="7" y="7" width="10" height="10" rx="2"/>', s),
   trash: (s) => svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', s),
 };
 
