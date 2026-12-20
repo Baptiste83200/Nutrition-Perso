@@ -7,7 +7,7 @@ export const defaultState = () => ({
   v: 1,
   profile: {
     setup: false, sex: 'H', age: 22, weight: 78, height: 180, bodyFat: null,
-    activity: 1.55, deficit: 10, meals: 4, protKg: 2.0, fatKg: 0.9, fiber: 30, theme: 'mountain', skinV: 2,
+    activity: 1.55, deficit: 10, meals: 4, protKg: 2.0, fatKg: 0.9, fiber: 30, theme: 'mountain', skinV: 2, stepGoal: 8000,
   },
   week: [
     { type: 'muscu', label: 'Push · haut du corps' },

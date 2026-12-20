@@ -114,6 +114,7 @@ export function rhythm(state, d) {
     { k: 'workout', label: `Séance prévue : ${planned}`, done, act: 'addworkout' },
     { k: 'prot', label: `${Math.round(tg.p)} g de protéines`, done: tot.p >= tg.p * 0.95, detail: `${Math.round(tot.p)} g` },
     { k: 'kcal', label: `${tg.kcal} kcal`, done: tot.kcal >= tg.kcal * 0.9 && tot.kcal <= tg.kcal * 1.1, detail: `${Math.round(tot.kcal)} kcal` },
+    { k: 'steps', label: `${(state.profile?.stepGoal || 8000).toLocaleString('fr-FR')} pas`, done: (state.checkins?.[d]?.steps ?? 0) >= (state.profile?.stepGoal || 8000), detail: state.checkins?.[d]?.steps != null ? `${Math.round(state.checkins[d].steps).toLocaleString('fr-FR')}` : '', act: 'healthimport' },
     { k: 'weight', label: 'Pesée du matin', done: state.weights?.[d] != null, act: 'addweight' },
   ];
   return items;
