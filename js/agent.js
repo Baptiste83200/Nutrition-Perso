@@ -409,26 +409,39 @@ async function geminiOne(body, cfg, attempt = 0) {
     dbg(`erreur ${res.status} : ${detail}`);
     if (res.status === 400 && /API key/i.test(detail)) throw new CoachError('Clé Gemini refusée. Vérifie-la dans les réglages du coach.', 'badkey');
     if (res.status === 403) throw new CoachError('Clé Gemini non autorisée. Vérifie-la dans les réglages du coach.', 'badkey');
-    if (res.status === 404) throw new CoachError(`Modèle « ${cfg.model} » introuvable. Change le modèle dans les réglages du coach.`, 'model');
-    if (res.status === 429) throw new CoachError('Quota gratuit atteint pour le moment. Réessaie dans une minute.', 'quota');
-    throw new CoachError(`Erreur du service (${res.status}). ${detail.slice(0, 120)}`, 'http');
+    if (res.status === 404) throw Object.assign(new CoachError(`Modèle « ${cfg.model} » introuvable.`, 'model'), { detail: `404 ${detail.slice(0, 90)}` });
+    if (res.status === 429) throw Object.assign(new CoachError('Quota gratuit atteint pour le moment. Réessaie dans une minute.', 'quota'), { detail: `429 ${detail.slice(0, 90)}` });
+    throw Object.assign(new CoachError(`Erreur du service (${res.status}). ${detail.slice(0, 120)}`, 'http'), { detail: `${res.status} ${detail.slice(0, 90)}` });
   }
   return res.json();
 }
 
-// Chaîne de secours : si un modèle refuse ou n'existe plus, on essaie le suivant (stable d'abord).
-const MODEL_CHAIN = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+// Chaîne de secours : si un modèle refuse ou n'existe pas pour cette clé, on essaie le suivant,
+// puis ceux que la clé déclare réellement disponibles. Le modèle qui marche est mémorisé.
+const MODEL_CHAIN = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.0-flash'];
+export async function listModels(key) {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
+  if (!res.ok) { let d = ''; try { d = (await res.json())?.error?.message || ''; } catch (e) { /* ignore */ } throw new CoachError(`Liste des modèles refusée (${res.status}) ${d.slice(0, 100)}`, 'http'); }
+  const j = await res.json();
+  return (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''));
+}
+const usable = (n) => /^gemini-/.test(n) && !/tts|image|live|audio|embedding|robotics|computer|vision|learnlm|exp\b|-latest-/.test(n);
 async function gemini(body, cfg) {
-  const first = !cfg.model || cfg.model === 'gemini-flash-latest' ? MODEL_CHAIN[0] : cfg.model;
-  const chain = [first, ...MODEL_CHAIN.filter((m) => m !== first)];
-  let err;
-  for (const m of chain) {
-    try { return await geminiOne(body, { ...cfg, model: m }); } catch (e) {
-      err = e; if (!['model', 'http', 'quota'].includes(e.code)) throw e;
-      dbg(`modèle ${m} indisponible (${e.code}), je passe au suivant`);
+  const first = cfg.model || MODEL_CHAIN[0];
+  const tried = []; const errs = [];
+  const attempt = async (m) => {
+    tried.push(m);
+    try { const out = await geminiOne(body, { ...cfg, model: m }); if (m !== cfg.model) { setCfg({ model: m }); dbg(`modèle retenu : ${m}`); } return { out }; } catch (e) {
+      if (!['model', 'http', 'quota'].includes(e.code)) throw e;
+      errs.push(`${m} : ${e.detail || e.message}`); dbg(`modèle ${m} indisponible (${e.code}) ${e.detail || ''}`); return {};
     }
-  }
-  throw err;
+  };
+  for (const m of [first, ...MODEL_CHAIN.filter((x) => x !== first)]) { const r = await attempt(m); if (r.out) return r.out; }
+  let avail = [];
+  try { avail = (await listModels(cfg.key)).filter(usable).filter((m) => !tried.includes(m)); } catch (e) { errs.push(String(e.message || e)); }
+  avail.sort((a, b) => (/flash/.test(b) ? 1 : 0) - (/flash/.test(a) ? 1 : 0));
+  for (const m of avail.slice(0, 5)) { const r = await attempt(m); if (r.out) return r.out; }
+  throw new CoachError(`Aucun modèle Gemini n’a répondu. ${errs.slice(-3).join(' | ').slice(0, 300)}`, 'http');
 }
 
 // Le service refuse un outil dont l'objet de paramètres est vide : on retire alors `parameters`.
@@ -557,7 +570,8 @@ export async function diagnose(version) {
   out.push({ label: 'Version de l’app', ok: true, detail: String(version) });
   out.push({ label: 'Clé Gemini', ok: !!cfg.key, detail: cfg.key ? `${cfg.key.slice(0, 4)}… (${cfg.key.length} caractères)` : 'absente' });
   if (!cfg.key) return out;
-  await step(`Réponse texte (${cfg.model})`, async () => { const t0 = Date.now(); const d = await gemini({ contents: [{ role: 'user', parts: [{ text: 'Réponds uniquement : OK' }] }], generationConfig: { maxOutputTokens: 256 } }, cfg); return `${((Date.now() - t0) / 1000).toFixed(1)} s · « ${(d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim().slice(0, 40)} »`; });
+  await step('Modèles accessibles avec ta clé', async () => { const l = await listModels(cfg.key); return l.filter(usable).slice(0, 8).join(', ') || `aucun modèle utilisable (${l.length} au total)`; });
+  await step(`Réponse texte`, async () => { const t0 = Date.now(); const d = await gemini({ contents: [{ role: 'user', parts: [{ text: 'Réponds uniquement : OK' }] }], generationConfig: { maxOutputTokens: 256 } }, cfg); return `${getCfg().model} · ${((Date.now() - t0) / 1000).toFixed(1)} s · « ${(d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim().slice(0, 40)} »`; });
   await step('Outils du coach (saisie, suppression…)', async () => {
     const d = await gemini({ systemInstruction: { parts: [{ text: systemPrompt() }] }, contents: [{ role: 'user', parts: [{ text: 'Combien de calories me reste-t-il aujourd’hui ?' }] }], tools: [{ functionDeclarations: cleanTools() }], generationConfig: { maxOutputTokens: 1024 } }, cfg);
     const parts = d.candidates?.[0]?.content?.parts || []; return parts.some((p) => p.functionCall) ? `outil appelé : ${parts.find((p) => p.functionCall).functionCall.name}` : parts.length ? 'réponse reçue' : 'réponse vide';
