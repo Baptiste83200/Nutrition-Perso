@@ -427,11 +427,11 @@ export async function listModels(key) {
 }
 const usable = (n) => /^gemini-/.test(n) && !/tts|image|live|audio|embedding|robotics|computer|vision|learnlm|exp\b|-latest-/.test(n);
 async function gemini(body, cfg) {
-  const first = cfg.model || MODEL_CHAIN[0];
+  const first = !cfg.model || /-latest$/.test(cfg.model) ? MODEL_CHAIN[0] : cfg.model; // les alias « latest » sont lents : on les évite
   const tried = []; const errs = [];
   const attempt = async (m) => {
     tried.push(m);
-    try { const out = await geminiOne(body, { ...cfg, model: m, timeout: tried.length > 1 ? 25000 : cfg.timeout }, tried.length > 1 ? 5 : 0); if (m !== cfg.model) { setCfg({ model: m }); dbg(`modèle retenu : ${m}`); } return { out }; } catch (e) {
+    try { const out = await geminiOne(body, { ...cfg, model: m, timeout: 30000 }, tried.length > 1 ? 5 : 0); if (m !== cfg.model) { setCfg({ model: m }); dbg(`modèle retenu : ${m}`); } return { out }; } catch (e) {
       if (!['model', 'http', 'quota'].includes(e.code)) throw e;
       errs.push(`${m} : ${e.detail || e.message}`); dbg(`modèle ${m} indisponible (${e.code}) ${e.detail || ''}`); return {};
     }
@@ -577,7 +577,7 @@ export async function diagnose(version, onUpdate = () => {}) {
   if (!cfg.key) return out;
   let models = [];
   await step('Modèles accessibles avec ta clé', async () => { const l = await listModels(cfg.key); models = l.filter(usable); return models.slice(0, 8).join(', ') || `aucun modèle utilisable (${l.length} au total)`; }, 15000);
-  const cands = [...new Set([cfg.model, ...MODEL_CHAIN, ...models])].filter((m) => !models.length || models.includes(m)).slice(0, 4);
+  const cands = [...new Set([MODEL_CHAIN[0], cfg.model, ...MODEL_CHAIN, ...models])].filter((m) => !models.length || models.includes(m)).slice(0, 4);
   let good = null;
   for (const m of cands) {
     const ok = await step(`Test du modèle ${m}`, async () => {
