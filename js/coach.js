@@ -70,7 +70,7 @@ function open() {
   root.innerHTML = `<div class="ch-top"><button class="ibtn" id="ch-close" aria-label="Fermer le coach">${IC.down(20)}</button><div class="t"><div class="sub">Coach nutrition</div><h1>Parle-moi</h1></div><button class="ibtn" id="ch-set" aria-label="Réglages du coach">${IC.gear(20)}</button></div>
 <div class="ch-sum" id="ch-sum">${summaryHtml()}</div>
 <div class="ch-msgs" id="ch-msgs" aria-live="polite">${emptyHtml()}</div>
-<div class="ch-quick" id="ch-quick">${['Bilan du jour', 'Que manger pour finir la journée ?', 'Bilan de la semaine'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+<div class="ch-quick" id="ch-quick">${['Bilan du matin', 'Bilan du jour', 'Ma séance du jour', 'Que manger pour finir la journée ?', 'Entretien d’objectifs', 'Bilan de la semaine'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
 <div class="ch-status" id="ch-status" role="status">${STATUS.idle}</div><button class="linkbtn" id="ch-stop" hidden style="align-self:center">Arrêter la conversation</button>
 <div class="ch-bottom"><form id="ch-form" autocomplete="off"><input id="ch-text" class="input" placeholder="Ou écris ici…" aria-label="Message au coach" enterkeyhint="send"><button class="ibtn send" aria-label="Envoyer" type="submit">${IC.send(20)}</button></form>
 <button class="orb" id="ch-mic" data-mode="idle" aria-label="Parler au coach">${IC.mic(30)}</button></div>`;
@@ -240,11 +240,17 @@ function settingsSheet() {
   });
 }
 
+// Ouvre le coach, avec éventuellement un premier message déjà envoyé.
+export function openCoach(prompt = '') {
+  open();
+  if (prompt && getCfg().key) sendText(prompt);
+}
+
 // ---------- Bouton flottant ----------
 export function initCoach() {
   const fab = document.createElement('button');
   fab.className = 'coach-fab'; fab.setAttribute('aria-label', 'Parler au coach'); fab.innerHTML = IC.mic(26);
-  fab.addEventListener('click', open);
+  fab.addEventListener('click', () => open());
   document.body.appendChild(fab);
   const sync = () => {
     const hash = location.hash.slice(1);

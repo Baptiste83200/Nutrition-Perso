@@ -4,6 +4,7 @@ import {
   norm, n0, n1, addDays, fmtDateLong, DAY_TYPES, targetsFor, slotsFor, SLOT_NAMES, sumLog, effectiveProfile,
   makeFoodLookup, allFoods, macrosFor, per100,
 } from './calc.js';
+import { WORKOUT_TYPES, readiness, readinessLabel, formState, weeklyHours, recentWorkouts, sleepAverage, nextGoal, sessionLoad, fmtH } from './metrics.js';
 
 // ---------- Réglages (hors sauvegarde de l'app : la clé ne sort jamais de l'appareil) ----------
 const CFG_KEY = 'nutriperso:coach';
@@ -52,6 +53,19 @@ function dayReport(date) {
   };
 }
 
+
+function trainingReport() {
+  const s = getState(); const d = today(); const r = readiness(s, d); const f = formState(s, d); const g = nextGoal(s, d);
+  return {
+    score_de_forme: r.score, libelle: readinessLabel(r.score).short, bilan_du_matin_fait: !r.missing, elements: r.drivers,
+    fraicheur: f.label, ratio_charge_7j_sur_habituelle: f.ratio != null ? Math.round(f.ratio * 100) / 100 : null,
+    volume_hebdo_heures: weeklyHours(s, d, 4).map((w) => ({ semaine_du: w.start, heures: Math.round(w.hours * 10) / 10, seances: w.sessions })),
+    dernieres_seances: recentWorkouts(s, 6).map((w) => ({ workout_id: w.id, date: w.date, type: w.type, nom: w.label, minutes: w.min, effort: w.rpe, km: w.km })),
+    sommeil_moyen_7j: sleepAverage(s, d) != null ? fmtH(sleepAverage(s, d)) : null,
+    prochain_objectif: g ? { texte: g.text, date: g.date, jours_restants: g.days } : null,
+  };
+}
+
 export const TOOLS = [
   { name: 'search_food', description: 'Cherche un aliment dans la base de l’utilisateur (valeurs pour 100 g, état cru). À appeler avant d’enregistrer un aliment.',
     parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'Nom de l’aliment, ex. "riz basmati", "poulet", "yaourt"' } }, required: ['query'] } },
@@ -85,6 +99,34 @@ export const TOOLS = [
   { name: 'set_day_type', description: 'Change le type de séance d’un jour, ce qui ajuste les objectifs : muscu, course ou leger (sport plaisir / repos).',
     parameters: { type: 'OBJECT', properties: { type: { type: 'STRING', enum: ['muscu', 'course', 'leger'] }, date: { type: 'STRING' } }, required: ['type'] } },
 ];
+
+TOOLS.push(...[
+  { name: 'log_checkin', description: 'Enregistre le bilan du matin / l’état de forme : sommeil, énergie, courbatures, stress, et si connus la fréquence cardiaque au repos et la VFC. Ne renseigne que ce que l’utilisateur a dit.',
+    parameters: { type: 'OBJECT', properties: {
+      sleep_hours: { type: 'NUMBER' }, sleep_quality: { type: 'NUMBER', description: '1 (mauvais) à 5 (excellent)' }, energy: { type: 'NUMBER', description: '1 (épuisé) à 5 (en pleine forme)' },
+      soreness: { type: 'NUMBER', description: '1 (aucune) à 5 (très courbaturé)' }, stress: { type: 'NUMBER', description: '1 (calme) à 5 (très stressé)' },
+      resting_hr: { type: 'NUMBER' }, hrv: { type: 'NUMBER', description: 'VFC en ms' }, steps: { type: 'NUMBER' }, note: { type: 'STRING' }, date: { type: 'STRING' },
+    } } },
+  { name: 'log_workout', description: 'Enregistre une séance de sport faite. Il faut au minimum le type et la durée ; demande l’effort ressenti (1 à 10) s’il manque.',
+    parameters: { type: 'OBJECT', properties: {
+      type: { type: 'STRING', enum: ['muscu', 'course', 'velo', 'natation', 'marche', 'autre'] }, label: { type: 'STRING', description: 'Ex. « Push », « Sortie longue », « Fractionné »' },
+      minutes: { type: 'NUMBER' }, rpe: { type: 'NUMBER', description: 'Effort ressenti de 1 (très facile) à 10 (maximal)' }, km: { type: 'NUMBER' }, notes: { type: 'STRING' }, date: { type: 'STRING' },
+    }, required: ['type', 'minutes'] } },
+  { name: 'delete_workout', description: 'Supprime une séance (id issu de get_training).',
+    parameters: { type: 'OBJECT', properties: { workout_id: { type: 'STRING' } }, required: ['workout_id'] } },
+  { name: 'get_training', description: 'État d’entraînement : score de forme du jour, charge récente et fraîcheur, volume par semaine, dernières séances, sommeil moyen, objectif à venir.',
+    parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'save_note', description: 'Mémorise durablement une information utile sur l’utilisateur (sa mémoire de coach) : objectif, règle personnelle, particularité du corps, blessure, préférence, décision prise.',
+    parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['goal', 'rule', 'body', 'source', 'insight'] }, text: { type: 'STRING', description: 'Une phrase courte et précise' } }, required: ['kind', 'text'] } },
+  { name: 'set_goal', description: 'Crée un objectif, avec une date si c’est une échéance (course, compétition, objectif de poids).',
+    parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' }, date: { type: 'STRING', description: 'AAAA-MM-JJ' }, kind: { type: 'STRING', enum: ['course', 'poids', 'force', 'autre'] }, target: { type: 'STRING', description: 'Ex. « 75 kg », « sub 50 min »' } }, required: ['text'] } },
+  { name: 'update_profile', description: 'Modifie les réglages nutritionnels de l’utilisateur après son accord : déficit, protéines et lipides par kilo, nombre de repas, aliments exclus, type de séance de chaque jour de la semaine.',
+    parameters: { type: 'OBJECT', properties: {
+      deficit_pct: { type: 'NUMBER', description: 'Négatif = prise de masse. Entre −10 et 25.' }, protein_g_per_kg: { type: 'NUMBER' }, fat_g_per_kg: { type: 'NUMBER' }, meals: { type: 'NUMBER', description: '3 ou 4' },
+      exclude_food: { type: 'STRING' }, include_food: { type: 'STRING', description: 'Retire cet aliment de la liste des exclus' },
+      week: { type: 'ARRAY', items: { type: 'STRING', enum: ['muscu', 'course', 'leger'] }, description: 'Sept valeurs, du lundi au dimanche' },
+    } } },
+]);
 
 function foodSummary(f) {
   const v = per100(f, 'cru');
@@ -162,6 +204,58 @@ export const HANDLERS = {
     const id = pushEntry(d, { slot: sl, name: `${a.name || 'Repas'}${a.estimation ? ' (estimé)' : ''}`, ...m, src: 'quick' });
     return { result: { entry_id: id, ajoute: macroOut(m), bilan_du_jour: dayReport(d) }, note: `Ajouté : ${a.name} · ${n0(m.kcal)} kcal${a.estimation ? ' (estimation)' : ''}` };
   },
+  async log_checkin(a) {
+    const d = okDate(a.date); const c = { ...(getState().checkins[d] || {}) }; const put = (k, v, lo, hi) => { const x = Number(v); if (Number.isFinite(x) && x >= lo && x <= hi) c[k] = x; };
+    put('sleepH', a.sleep_hours, 0, 16); put('sleepQ', a.sleep_quality, 1, 5); put('energy', a.energy, 1, 5); put('soreness', a.soreness, 1, 5); put('stress', a.stress, 1, 5);
+    put('rhr', a.resting_hr, 30, 120); put('hrv', a.hrv, 5, 300); put('steps', a.steps, 0, 80000);
+    if (a.note) c.note = String(a.note).slice(0, 200);
+    if (!Object.keys(c).length) return { result: { erreur: 'Aucune valeur valide.' } };
+    update((s) => { s.checkins[d] = c; });
+    const r = readiness(getState(), d);
+    return { result: { ok: true, score_de_forme: r.score, libelle: readinessLabel(r.score).short, elements: r.drivers }, note: `Bilan enregistré${r.score != null ? ` · forme ${r.score}/100` : ''}` };
+  },
+  async log_workout(a) {
+    const type = WORKOUT_TYPES[a.type] ? a.type : 'autre'; const min = Number(a.minutes);
+    if (!(min > 0 && min <= 600)) return { result: { erreur: 'Durée invalide.' } };
+    const d = okDate(a.date); const id = uid(); const rpe = Number(a.rpe) >= 1 && Number(a.rpe) <= 10 ? Number(a.rpe) : 5;
+    const w = { id, type, label: a.label ? String(a.label).slice(0, 60) : WORKOUT_TYPES[type], min, rpe, km: Number(a.km) > 0 ? Number(a.km) : null, notes: a.notes ? String(a.notes).slice(0, 200) : '' };
+    update((s) => { (s.workouts[d] ||= []).push(w); });
+    const f = formState(getState(), d);
+    return { result: { ok: true, workout_id: id, charge: sessionLoad(w), fraicheur: f.label, effort_par_defaut: !(Number(a.rpe) >= 1) }, note: `Séance : ${w.label} · ${min} min · effort ${rpe}/10` };
+  },
+  async delete_workout({ workout_id }) {
+    let gone = null;
+    update((s) => { for (const d of Object.keys(s.workouts)) { const w = s.workouts[d].find((x) => x.id === workout_id); if (w) { gone = w; s.workouts[d] = s.workouts[d].filter((x) => x.id !== workout_id); if (!s.workouts[d].length) delete s.workouts[d]; } } });
+    return gone ? { result: { supprime: gone.label }, note: `Séance supprimée : ${gone.label}` } : { result: { erreur: 'Séance introuvable.' } };
+  },
+  async get_training() { return { result: trainingReport() } },
+  async save_note({ kind, text }) {
+    const t = String(text || '').trim().slice(0, 240); if (!t) return { result: { erreur: 'Texte vide.' } };
+    const k = ['goal', 'rule', 'body', 'source', 'insight'].includes(kind) ? kind : 'insight';
+    if ((getState().notes || []).some((n) => norm(n.text) === norm(t))) return { result: { ok: true, deja_note: true } };
+    update((s) => { s.notes.push({ id: uid(), date: today(), kind: k, text: t }); });
+    return { result: { ok: true }, note: `Retenu : ${t}` };
+  },
+  async set_goal({ text, date, kind, target }) {
+    const t = String(text || '').trim().slice(0, 140); if (!t) return { result: { erreur: 'Texte vide.' } };
+    const g = { id: uid(), kind: ['course', 'poids', 'force', 'autre'].includes(kind) ? kind : 'autre', text: t, date: /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : null, target: target ? String(target).slice(0, 40) : '' };
+    update((s) => { s.goals.push(g); });
+    return { result: { ok: true, objectif: g }, note: `Objectif : ${t}${g.date ? ' · ' + g.date : ''}` };
+  },
+  async update_profile(a) {
+    const changes = [];
+    update((s) => {
+      const p = s.profile;
+      if (Number.isFinite(Number(a.deficit_pct)) && a.deficit_pct !== null && a.deficit_pct !== undefined) { p.deficit = Math.max(-10, Math.min(25, Math.round(Number(a.deficit_pct)))); changes.push(`déficit ${p.deficit} %`); }
+      if (Number(a.protein_g_per_kg) >= 1 && Number(a.protein_g_per_kg) <= 3.2) { p.protKg = Math.round(Number(a.protein_g_per_kg) * 10) / 10; changes.push(`${p.protKg} g de protéines/kg`); }
+      if (Number(a.fat_g_per_kg) >= 0.5 && Number(a.fat_g_per_kg) <= 2) { p.fatKg = Math.round(Number(a.fat_g_per_kg) * 10) / 10; changes.push(`${p.fatKg} g de lipides/kg`); }
+      if (a.meals === 3 || a.meals === 4) { p.meals = a.meals; changes.push(`${a.meals} repas`); }
+      if (a.exclude_food) { const f = String(a.exclude_food).trim().toLowerCase(); if (f && !s.excluded.includes(f)) { s.excluded.push(f); changes.push(`exclu : ${f}`); } }
+      if (a.include_food) { const f = norm(a.include_food); const before = s.excluded.length; s.excluded = s.excluded.filter((e) => norm(e) !== f); if (s.excluded.length < before) changes.push(`réintégré : ${a.include_food}`); }
+      if (Array.isArray(a.week) && a.week.length === 7 && a.week.every((x) => DAY_TYPES[x])) { a.week.forEach((t, i) => { s.week[i] = { ...s.week[i], type: t }; }); changes.push('semaine type'); }
+    });
+    return { result: { modifie: changes, objectif_du_jour: dayReport(today()).objectif }, note: changes.length ? `Réglages : ${changes.join(', ')}` : null };
+  },
   async get_day({ date }) { return { result: dayReport(okDate(date)) }; },
   async get_history({ days }) {
     const s = getState(); const n = Math.min(30, Math.max(1, Math.round(days) || 7)); const out = [];
@@ -207,6 +301,9 @@ CONTEXTE
 - Profil : ${p.sex === 'H' ? 'homme' : 'femme'}, ${p.age} ans, ${p.weight} kg, ${p.height} cm. Objectif : ${p.deficit > 0 ? `déficit de ${p.deficit} %` : p.deficit === 0 ? 'maintien' : `prise de masse (+${-p.deficit} %)`}. ${p.meals} repas par jour.
 - Journée d’aujourd’hui : ${JSON.stringify({ type: day.type_de_jour, objectif: day.objectif, consomme: day.consomme, reste: day.reste })}
 - Aliments exclus par l’utilisateur : ${(s.excluded || []).join(', ') || 'aucun'}.
+- Forme du jour : ${JSON.stringify((({ score_de_forme, libelle, bilan_du_matin_fait, fraicheur }) => ({ score_de_forme, libelle, bilan_du_matin_fait, fraicheur }))(trainingReport()))}
+- Objectifs : ${(s.goals || []).map((g) => `${g.text}${g.date ? ' (' + g.date + ')' : ''}${g.target ? ' [' + g.target + ']' : ''}`).join(' ; ') || 'aucun pour le moment'}.
+- Ce que tu sais déjà de lui (ta mémoire) : ${(s.notes || []).slice(-25).map((n) => `[${n.kind}] ${n.text}`).join(' | ') || 'rien encore'}.
 
 COMMENT TU RÉPONDS (tes réponses sont lues à voix haute)
 - Court : une à trois phrases. Pas de markdown, pas de listes, pas d’émojis, pas de tableaux.
@@ -223,6 +320,16 @@ COMMENT TU SAISIS
 - Si l’aliment n’est pas dans la base : search_packaged_product pour un produit de marque, sinon estime avec log_custom en précisant « estimation ». Pour un plat de restaurant, estime et dis que c’est approximatif.
 - Après un enregistrement : confirme en une phrase (ce qui a été ajouté, les calories), puis donne ce qu’il reste dans la journée en calories et en protéines, avec un conseil utile si pertinent.
 - Si l’utilisateur se corrige (« non, c’était 200 grammes »), supprime l’ancienne ligne (get_day puis delete_entry) et ré-enregistre.
+
+BILAN DU MATIN ET SÉANCES
+- Si l’utilisateur donne son sommeil, son énergie, ses courbatures, son stress, sa fréquence cardiaque ou sa VFC : enregistre avec log_checkin, puis donne le score de forme et ce que ça change pour la séance du jour (maintenir, alléger, repos).
+- Si le bilan du matin n’est pas fait et que c’est la matinée, propose-le en une question courte (« Comment as-tu dormi et comment te sens-tu ? »).
+- Une séance faite : log_workout avec le type, la durée et l’effort ressenti de 1 à 10. S’il manque la durée ou l’effort, demande-les.
+- Pour parler de charge, de fraîcheur ou de volume : get_training.
+
+MÉMOIRE ET ENTRETIEN D’OBJECTIFS
+- Dès que l’utilisateur te dit quelque chose de durable (objectif, blessure, contrainte, préférence, règle qu’il se fixe), mémorise-le avec save_note, en une phrase courte, sans lui demander.
+- Si on te demande l’entretien ou l’interview (ou si tu ne connais encore aucun objectif) : mène-le comme un coach, une question à la fois, dans cet ordre : objectif principal et échéance, poids actuel et poids visé, séances par semaine et types, blessures ou contraintes, aliments exclus, sommeil. Après chaque réponse importante, enregistre avec set_goal ou save_note. À la fin, résume en trois phrases et propose d’ajuster les réglages avec update_profile (déficit, protéines, semaine type), en demandant son accord d’abord.
 
 ANALYSE ET COACHING
 - Pour un bilan du jour ou de la semaine, utilise get_day ou get_history, puis donne les deux ou trois points qui comptent : calories vs objectif, protéines, fibres, régularité, tendance du poids. Sois honnête, sans blâmer.

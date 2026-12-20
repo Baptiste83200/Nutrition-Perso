@@ -10,6 +10,7 @@ import { RECIPES, RECIPE_BY_ID, PANTRY } from './recipes.js';
 import { getState, update, uid, today, replaceState, resetAll, hasStorage } from './store.js';
 import { esc, $, $$, num, IC, header, bar, tiles, tile, macroLine, seg, chips, openSheet, closeSheet, toast } from './ui.js';
 import { startScan } from './scan.js';
+import { viewHome, viewHealth, viewTraining, viewMemory } from './athlete.js';
 
 const S = () => getState();
 const getFood = (id) => makeFoodLookup(S())(id);
@@ -447,7 +448,7 @@ function viewSettings() {
   const wk = s.week.reduce((a, d) => { a[d.type] = (a[d.type] || 0) + 1; return a; }, {});
   return `<div class="view">
 ${header({ sub: 'Profil et préférences', title: 'Réglages', back: '#today', gear: false })}
-<section class="card sm"><h2 class="sec">Apparence</h2>${seg([['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Auto']], s.profile.theme === 'auto' ? 'auto' : s.profile.theme, 'theme')}</section>
+<section class="card sm"><h2 class="sec">Apparence</h2>${chips([['mountain', 'Montagne'], ['dawn', 'Aube'], ['night', 'Nuit'], ['light', 'Clair'], ['auto', 'Auto']], s.profile.theme, 'theme')}</section>
 <section class="card sm" style="gap:0;padding:8px 16px">
 ${navRow('#metab', 'Mon métabolisme', `${n0(tdee(p))} kcal/j`)}<div class="hr"></div>
 ${navRow('#metab2', 'Objectif', s.profile.deficit > 0 ? `Déficit −${s.profile.deficit} %` : s.profile.deficit === 0 ? 'Maintien' : `Surplus +${-s.profile.deficit} %`)}<div class="hr"></div>
@@ -466,7 +467,7 @@ ${hasStorage() ? '' : '<p class="small bb" style="color:var(--danger)">Le stocka
 <button class="btn ghost sm" data-act="export">Exporter une sauvegarde</button>
 <label class="btn ghost sm" style="cursor:pointer">Importer une sauvegarde<input type="file" accept="application/json,.json" data-change="import" style="display:none"></label>
 <button class="btn danger sm" data-act="reset">Tout effacer</button></section>
-<p class="small mut" style="text-align:center">Nutrition Perso · version 6 avec coach · valeurs indicatives</p>
+<p class="small mut" style="text-align:center">Nutrition Perso · version 7 · Athlète + coach · valeurs indicatives</p>
 </div>`;
 }
 
@@ -538,24 +539,33 @@ const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 // =====================================================================
 // ROUTAGE
 // =====================================================================
+const NUTRI_LINKS = [['today', '#today', 'Journal'], ['foods', '#foods', 'Aliments'], ['meals', '#meals', 'Repas'], ['shop', '#shop', 'Courses'], ['track', '#track', 'Poids']];
+const NUTRI_OF = { compose: 'foods', quick: 'today', recipe: 'meals', scan: 'foods' };
+const nutriNav = (name) => `<nav class="subnav" aria-label="Nutrition">${NUTRI_LINKS.map(([k, h, l]) => `<a href="${h}" class="${(NUTRI_OF[name] || name) === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 export function render(parts) {
   const [name, a, b, c] = parts;
   const s = S();
   if (!s.profile.setup && !['metab', 'metab2'].includes(name)) return { redirect: '#metab' };
+  const nutri = (html, tab = '#today') => ({ html: html.replace('</header>', `</header>${nutriNav(name)}`), tab });
   switch (name) {
-    case 'foods': return { html: viewFoods(), tab: '#foods' };
-    case 'compose': return { html: viewCompose(), tab: '#foods' };
-    case 'quick': return { html: viewQuick(), tab: '#today' };
-    case 'meals': return { html: viewMeals(), tab: '#meals' };
-    case 'recipe': return { html: viewRecipe(a, b, c), tab: '#meals' };
-    case 'shop': return { html: viewShop(), tab: '#shop' };
-    case 'track': return { html: viewTrack(), tab: '#track' };
+    case 'home': return { html: viewHome(), tab: '#home' };
+    case 'health': return { html: viewHealth(), tab: '#health' };
+    case 'training': return { html: viewTraining(), tab: '#training' };
+    case 'memory': return { html: viewMemory(), tab: '#memory' };
+    case 'foods': return nutri(viewFoods());
+    case 'compose': return nutri(viewCompose());
+    case 'quick': return nutri(viewQuick());
+    case 'meals': return nutri(viewMeals());
+    case 'recipe': return nutri(viewRecipe(a, b, c));
+    case 'shop': return nutri(viewShop());
+    case 'track': return nutri(viewTrack());
     case 'settings': return { html: viewSettings(), tab: null };
     case 'metab': return { html: viewMetab1(), tab: null };
     case 'metab2': return { html: viewMetab2(), tab: null };
     case 'week': return { html: viewWeek(), tab: null };
-    case 'scan': return { html: '<div class="view"></div>', tab: '#foods', after: () => startScan({ onClose: () => go('#foods'), onSave: (food) => { U.foodSel = { id: food.id, st: food.ratio ? 'cru' : 'tel', g: 100 }; U.foodQuery = ''; go('#foods'); } }) };
-    default: return { html: viewToday(), tab: '#today' };
+    case 'scan': return { html: '<div class="view"></div>', tab: '#today', after: () => startScan({ onClose: () => go('#foods'), onSave: (food) => { U.foodSel = { id: food.id, st: food.ratio ? 'cru' : 'tel', g: 100 }; U.foodQuery = ''; go('#foods'); } }) };
+    case 'today': return nutri(viewToday());
+    default: return { html: viewHome(), tab: '#home' };
   }
 }
 

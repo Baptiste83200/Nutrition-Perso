@@ -1,22 +1,24 @@
 // Point d'entrée : routage, événements, thème, mode hors ligne.
 import { load, getState, subscribe } from './store.js';
 import { render, actions, inputs, changes, setRerender } from './views.js';
+import { athleteActions, athleteInputs } from './athlete.js';
 import { tabbar, $ } from './ui.js';
 import { initCoach } from './coach.js';
 
+Object.assign(actions, athleteActions); Object.assign(inputs, athleteInputs);
 load();
 const app = document.getElementById('app');
 
 function applyTheme() {
   const t = getState().profile.theme;
   const root = document.documentElement;
-  if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
+  if (['light', 'dark', 'mountain', 'dawn', 'night'].includes(t)) root.dataset.theme = t; else delete root.dataset.theme;
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg || '#E9EFE0');
 }
 
 function paint({ keepScroll }) {
-  const parts = (location.hash.slice(1) || 'today').split('/');
+  const parts = (location.hash.slice(1) || 'home').split('/');
   const r = render(parts);
   if (r.redirect) { location.replace(r.redirect); return; }
   const y = keepScroll ? window.scrollY : 0;

@@ -27,11 +27,14 @@ export const IC = {
   mic: (s) => svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', s),
   send: (s) => svg('<path d="M4 12l16-8-6 16-3-7z"/>', s),
   stop: (s) => svg('<rect x="7" y="7" width="10" height="10" rx="2"/>', s),
+  pulse: (s) => svg('<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>', s),
+  run: (s) => svg('<circle cx="14" cy="4.5" r="1.8"/><path d="M8 21l3-5-3-3 2-4 4 2 2 3M7 11l3-4M12.5 16l3 5"/>', s),
+  graph: (s) => svg('<circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="2.2"/><path d="M7.6 8.2l3 7M16.6 7.6l-3.4 7.6M8 7h8"/>', s),
   trash: (s) => svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', s),
 };
 
 export const TABS = [
-  ['#today', 'Aujourd’hui', 'home'], ['#foods', 'Aliments', 'food'], ['#meals', 'Repas', 'meal'], ['#shop', 'Courses', 'cart'], ['#track', 'Suivi', 'chart'],
+  ['#home', 'Accueil', 'home'], ['#health', 'Santé', 'pulse'], ['#training', 'Sport', 'run'], ['#today', 'Nutrition', 'food'], ['#memory', 'Mémoire', 'graph'],
 ];
 export function tabbar(active) {
   return `<nav class="tabbar" aria-label="Navigation principale">${TABS.map(([h, l, i]) => `<a href="${h}" class="${active === h ? 'on' : ''}" ${active === h ? 'aria-current="page"' : ''}>${IC[i](22)}<span>${l}</span></a>`).join('')}</nav>`;
