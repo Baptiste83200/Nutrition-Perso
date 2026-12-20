@@ -264,8 +264,8 @@ function settingsSheet() {
   });
   $('#cs-diag', sh).addEventListener('click', async () => {
     const box = openSheet(`<h3>Diagnostic</h3><p class="mut">Je teste chaque étape. Fais une capture d’écran du résultat si quelque chose est rouge.</p><div id="dg" class="list"><div class="sub">Test en cours…</div></div>`);
-    const res = await diagnose(VERSION);
-    $('#dg', box).innerHTML = res.map((r) => `<div class="noterow" style="flex-direction:row;gap:10px;align-items:flex-start"><span style="font-size:18px;line-height:1.1">${r.ok ? '✅' : '❌'}</span><div style="min-width:0"><div class="k" style="color:var(--text)">${esc(r.label)}</div><div class="t" style="word-break:break-word">${esc(r.detail)}</div></div></div>`).join('');
+    const draw = (res, running) => { $('#dg', box).innerHTML = res.map((r) => `<div class="noterow" style="flex-direction:row;gap:10px;align-items:flex-start"><span style="font-size:18px;line-height:1.1">${r.ok ? '✅' : '❌'}</span><div style="min-width:0"><div class="k" style="color:var(--text)">${esc(r.label)}</div><div class="t" style="word-break:break-word">${esc(r.detail)}</div></div></div>`).join('') + (running ? `<div class="sub">⏳ ${esc(running)}…</div>` : '<div class="sub">Terminé.</div>'); };
+    try { draw(await diagnose(VERSION, draw), null); } catch (e) { $('#dg', box).innerHTML += `<div class="sub">Erreur : ${esc(e.message || e)}</div>`; }
   });
   $('#cs-log', sh).addEventListener('click', () => {
     openSheet(`<h3>Journal technique</h3><p class="small mut">Fais une capture d’écran de cette page si le coach ne répond pas.</p><pre style="white-space:pre-wrap;font-size:12px;line-height:1.4;margin:0;max-height:55vh;overflow:auto">${esc(getLog().join('\n') || 'Vide pour le moment.')}</pre>`);

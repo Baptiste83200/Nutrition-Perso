@@ -387,7 +387,7 @@ let thinkingOk = true; // passe à false si le modèle refuse de désactiver la 
 async function geminiOne(body, cfg, attempt = 0) {
   if (!cfg.key) throw new CoachError('Colle d’abord ta clé Gemini dans les réglages du coach.', 'nokey');
   const payload = thinkingOk ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingBudget: 0 } } } : body;
-  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 60000); const t0 = Date.now();
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), cfg.timeout || 60000); const t0 = Date.now();
   let res;
   try {
     res = await fetch(`${API}/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
@@ -431,7 +431,7 @@ async function gemini(body, cfg) {
   const tried = []; const errs = [];
   const attempt = async (m) => {
     tried.push(m);
-    try { const out = await geminiOne(body, { ...cfg, model: m }); if (m !== cfg.model) { setCfg({ model: m }); dbg(`modèle retenu : ${m}`); } return { out }; } catch (e) {
+    try { const out = await geminiOne(body, { ...cfg, model: m, timeout: tried.length > 1 ? 25000 : cfg.timeout }, tried.length > 1 ? 5 : 0); if (m !== cfg.model) { setCfg({ model: m }); dbg(`modèle retenu : ${m}`); } return { out }; } catch (e) {
       if (!['model', 'http', 'quota'].includes(e.code)) throw e;
       errs.push(`${m} : ${e.detail || e.message}`); dbg(`modèle ${m} indisponible (${e.code}) ${e.detail || ''}`); return {};
     }
@@ -564,23 +564,41 @@ export async function synthesize(text) {
 }
 
 // Diagnostic de bout en bout : chaque ligne dit si l'étape marche, et sinon pourquoi.
-export async function diagnose(version) {
+export async function diagnose(version, onUpdate = () => {}) {
   const out = []; const cfg = getCfg();
-  const step = async (label, fn) => { try { const d = await fn(); out.push({ label, ok: true, detail: d || '' }); } catch (e) { out.push({ label, ok: false, detail: String(e.message || e).slice(0, 200) }); } };
-  out.push({ label: 'Version de l’app', ok: true, detail: String(version) });
-  out.push({ label: 'Clé Gemini', ok: !!cfg.key, detail: cfg.key ? `${cfg.key.slice(0, 4)}… (${cfg.key.length} caractères)` : 'absente' });
+  const push = (label, ok, detail = '') => { out.push({ label, ok, detail }); onUpdate(out, null); };
+  const step = async (label, fn, ms = 25000) => {
+    onUpdate(out, label);
+    try { const d = await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error('pas de réponse après ' + ms / 1000 + ' s')), ms))]); push(label, true, d || ''); return true; }
+    catch (e) { push(label, false, String(e.detail ? `${e.message} (${e.detail})` : e.message || e).slice(0, 240)); return false; }
+  };
+  push('Version de l’app', true, String(version));
+  push('Clé Gemini', !!cfg.key, cfg.key ? `${cfg.key.slice(0, 4)}… (${cfg.key.length} caractères)` : 'absente');
   if (!cfg.key) return out;
-  await step('Modèles accessibles avec ta clé', async () => { const l = await listModels(cfg.key); return l.filter(usable).slice(0, 8).join(', ') || `aucun modèle utilisable (${l.length} au total)`; });
-  await step(`Réponse texte`, async () => { const t0 = Date.now(); const d = await gemini({ contents: [{ role: 'user', parts: [{ text: 'Réponds uniquement : OK' }] }], generationConfig: { maxOutputTokens: 256 } }, cfg); return `${getCfg().model} · ${((Date.now() - t0) / 1000).toFixed(1)} s · « ${(d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim().slice(0, 40)} »`; });
-  await step('Outils du coach (saisie, suppression…)', async () => {
-    const d = await gemini({ systemInstruction: { parts: [{ text: systemPrompt() }] }, contents: [{ role: 'user', parts: [{ text: 'Combien de calories me reste-t-il aujourd’hui ?' }] }], tools: [{ functionDeclarations: cleanTools() }], generationConfig: { maxOutputTokens: 1024 } }, cfg);
-    const parts = d.candidates?.[0]?.content?.parts || []; return parts.some((p) => p.functionCall) ? `outil appelé : ${parts.find((p) => p.functionCall).functionCall.name}` : parts.length ? 'réponse reçue' : 'réponse vide';
-  });
-  await step('Voix naturelle Gemini', async () => { const a = await synthesize('Test.'); return `${Math.round(a.data.length / 1365)} ms d’audio`; });
+  let models = [];
+  await step('Modèles accessibles avec ta clé', async () => { const l = await listModels(cfg.key); models = l.filter(usable); return models.slice(0, 8).join(', ') || `aucun modèle utilisable (${l.length} au total)`; }, 15000);
+  const cands = [...new Set([cfg.model, ...MODEL_CHAIN, ...models])].filter((m) => !models.length || models.includes(m)).slice(0, 4);
+  let good = null;
+  for (const m of cands) {
+    const ok = await step(`Test du modèle ${m}`, async () => {
+      const t0 = Date.now();
+      const d = await geminiOne({ contents: [{ role: 'user', parts: [{ text: 'Réponds uniquement : OK' }] }], generationConfig: { maxOutputTokens: 256 } }, { ...cfg, model: m, timeout: 15000 }, 5);
+      return `répond en ${((Date.now() - t0) / 1000).toFixed(1)} s · « ${(d.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').trim().slice(0, 30)} »`;
+    }, 20000);
+    if (ok) { good = m; if (m !== cfg.model) setCfg({ model: m }); break; }
+  }
+  if (good) {
+    await step('Outils du coach (saisie, suppression…)', async () => {
+      const d = await geminiOne({ systemInstruction: { parts: [{ text: systemPrompt() }] }, contents: [{ role: 'user', parts: [{ text: 'Combien de calories me reste-t-il aujourd’hui ?' }] }], tools: [{ functionDeclarations: cleanTools() }], generationConfig: { maxOutputTokens: 1024 } }, { ...cfg, model: good, timeout: 20000 }, 5);
+      const parts = d.candidates?.[0]?.content?.parts || []; return parts.some((x) => x.functionCall) ? `outil appelé : ${parts.find((x) => x.functionCall).functionCall.name}` : parts.length ? 'réponse reçue' : 'réponse vide';
+    }, 25000);
+  } else push('Réponse du coach', false, 'aucun modèle ne répond : voir les lignes rouges ci-dessus');
+  await step('Voix naturelle Gemini', async () => { const a = await synthesize('Test.'); return `${Math.round(a.data.length / 1365)} ms d’audio`; }, 20000);
   const vs = typeof speechSynthesis !== 'undefined' ? speechSynthesis.getVoices().filter((v) => /^fr/i.test(v.lang)) : [];
-  out.push({ label: 'Voix de l’iPhone', ok: vs.length > 0, detail: vs.length ? vs[0].name : 'aucune voix française trouvée' });
-  out.push({ label: 'Reconnaissance vocale Safari', ok: !!(window.SpeechRecognition || window.webkitSpeechRecognition), detail: window.SpeechRecognition || window.webkitSpeechRecognition ? 'disponible' : 'indisponible (le mode enregistrement sera utilisé)' });
-  out.push({ label: 'Mode d’écoute', ok: true, detail: cfg.stt === 'record' ? 'enregistrement' : 'Safri auto'.replace('Safri', 'Safari') });
+  push('Voix de l’iPhone', vs.length > 0, vs.length ? vs[0].name : 'aucune voix française trouvée');
+  const sr = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  push('Reconnaissance vocale Safari', sr, sr ? 'disponible' : 'indisponible (le mode enregistrement sera utilisé)');
+  onUpdate(out, null);
   return out;
 }
 
