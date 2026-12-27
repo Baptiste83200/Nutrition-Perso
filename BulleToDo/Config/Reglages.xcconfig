@@ -1,0 +1,3 @@
+// L'identifiant unique de ton app. Si Xcode dit qu'il n'est pas disponible,
+// change la fin (lettres et chiffres seulement) : tout le reste suit automatiquement.
+BULLE_ID = fr.bulletodo.k7m2q

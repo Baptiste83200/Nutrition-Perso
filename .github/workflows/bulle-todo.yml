@@ -1,0 +1,45 @@
+name: Bulle To Do
+on:
+  push:
+    paths: ["BulleToDo/**", ".github/workflows/bulle-todo.yml"]
+permissions:
+  contents: read
+jobs:
+  verifier:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: BulleToDo
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler l'app avec Xcode
+        run: |
+          set -o pipefail
+          echo "::notice::$(xcodebuild -version | tr '\n' ' ')"
+          xcodebuild -project BulleToDo.xcodeproj -scheme BulleToDo -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log \
+            || { grep -E 'error:' build.log | sort -u | head -8 | sed 's/^/::error::/'; exit 1; }
+          grep -E 'warning:' build.log | sort -u | head -8 | sed 's/^/::warning::/' || true
+          APP=build/Build/Products/Debug-iphonesimulator/BulleToDo.app
+          echo "::notice::$(plutil -extract AppGroupID raw $APP/Info.plist) $(plutil -extract CFBundleIdentifier raw $APP/PlugIns/BulleWidget.appex/Info.plist) actions=$(grep -oE '"(AjouterTache|RaviverBulle|ValiderTache)Intent"' $APP/Metadata.appintents/extract.actionsdata | sort -u | tr '\n' ' ')"
+      - name: Verifier la liste et la hauteur de la bulle
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if 'iPhone' in d['name']][-1])")
+          xcrun simctl bootstatus "$ID" -b
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -target "$(uname -m)-apple-ios17.0-simulator" \
+            Partage/*.swift Widget/BulleVue.swift Verification/main.swift -o build/verif 2>&1 | tee swiftc.log \
+            || { grep 'error:' swiftc.log | head -8 | sed 's/^/::error::/'; exit 1; }
+          xcrun simctl spawn "$ID" "$PWD/build/verif" "$PWD/build/apercu.png" 2>&1 | tee verif.log
+          echo "::notice::$(grep -c '^OK' verif.log) verifications reussies"
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/BulleToDo.app
+          xcrun simctl launch "$ID" fr.bulletodo.k7m2q
+          sleep 8
+          xcrun simctl io "$ID" screenshot build/app.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apercu
+          path: BulleToDo/build/*.png
