@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 /// La liste affichée sur l'écran verrouillé.
